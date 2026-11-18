@@ -3,8 +3,16 @@ const cors = require("cors");
 require("dotenv").config();
 const helmet = require("helmet");
 const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
+const XLSX = require("xlsx");
+const multer = require("multer");
 
 const app = express();
+
+// app.use(cors({
+//   origin: "http://localhost:5173"
+// }));
+
+// app.use(express.json());
 
 app.use(
   helmet.contentSecurityPolicy({
@@ -81,14 +89,130 @@ async function run() {
     const userCollection = client.db("db_mis_union_citholia").collection("users");
     const benefitCollection = client.db("db_mis_union_citholia").collection("benefits");
     const projectCollection = client.db("db_mis_union_citholia").collection("projects");
+    const beneficiariesCollection = client.db("db_mis_union_citholia").collection("beneficiaries");
 
     const movieCollection = client.db("sample_mflix").collection("movies");
     
-   
-    const serviceCollection = client.db("my_Portfolio_db").collection("services");
     const educationCollection = client.db("my_Portfolio_db").collection("educations");
     const experienceCollection = client.db("my_Portfolio_db").collection("experiences");
     
+
+    // Multer Configuration
+    const storage = multer.memoryStorage();
+
+    const upload = multer({
+      storage,
+      limits: {
+        fileSize: 10 * 1024 * 1024
+      },
+      fileFilter: (req, file, cb) => {
+        const allowed = /\.(xlsx|xls)$/i.test(file.originalname);
+
+        if (allowed) {
+          cb(null, true);
+        } else {
+          cb(new Error("Only Excel files are allowed"));
+        }
+      }
+    });
+
+    // Upload Excel with Benefit ID and Name
+    app.post(
+      "/upload-excel",
+      upload.single("excelFile"),
+      async (req, res) => {
+        try {
+          const { benefitsId } = req.body;
+
+          if (!benefitsId || !ObjectId.isValid(benefitsId)) {
+            return res.status(400).send({
+              success: false,
+              message: "Invalid Benefit ID"
+            });
+          }
+
+          if (!req.file) {
+            return res.status(400).send({
+              success: false,
+              message: "Please select an Excel file"
+            });
+          }
+
+          // Find Selected Benefit
+          const benefit = await benefitCollection.findOne({
+            _id: new ObjectId(benefitsId)
+          });
+
+          if (!benefit) {
+            return res.status(404).send({
+              success: false,
+              message: "Benefit not found"
+            });
+          }
+
+          // Read Excel File
+          const workbook = XLSX.read(req.file.buffer, {
+            type: "buffer"
+          });
+
+          const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+
+          const rows = XLSX.utils.sheet_to_json(worksheet, {
+            defval: "",
+            raw: false
+          });
+
+          if (rows.length === 0) {
+            return res.status(400).send({
+              success: false,
+              message: "Excel file is empty"
+            });
+          }
+
+          // Add Benefit ID and Name to Every Row
+          const documents = rows.map((row) => ({
+            ...row,
+            benefitsId: benefit._id,
+            benefitsName: benefit.benefitsName,
+            createdAt: new Date()
+          }));
+
+          // Insert MongoDB
+          const result = await beneficiariesCollection
+            .insertMany(documents);
+
+          res.status(201).send({
+            success: true,
+            message: "Beneficiaries uploaded successfully",
+            insertedCount: result.insertedCount
+          });
+
+        } catch (error) {
+          console.error(error);
+
+          res.status(500).send({
+            success: false,
+            message: error.message
+          });
+        }
+      }
+    );
+
+    // Get beneficiaries Data
+    app.get("/beneficiaries-data", async (req, res) => {
+      try {
+        const result = await beneficiariesCollection
+          .find({})
+          .sort({ createdAt: -1 })
+          .toArray();
+
+        res.send(result);
+      } catch (error) {
+        res.status(500).send({
+          message: error.message
+        });
+      }
+    });
 
     // User route
       app.post("/users", async (req, res) => {
