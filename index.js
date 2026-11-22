@@ -90,10 +90,11 @@ async function run() {
     const benefitCollection = client.db("db_mis_union_citholia").collection("benefits");
     const projectCollection = client.db("db_mis_union_citholia").collection("projects");
     const beneficiariesCollection = client.db("db_mis_union_citholia").collection("beneficiaries");
+    const fiscalyearCollection = client.db("db_mis_union_citholia").collection("fiscalyears");
 
     const movieCollection = client.db("sample_mflix").collection("movies");
     
-    const educationCollection = client.db("my_Portfolio_db").collection("educations");
+    
     const experienceCollection = client.db("my_Portfolio_db").collection("experiences");
     
 
@@ -122,7 +123,14 @@ async function run() {
       upload.single("excelFile"),
       async (req, res) => {
         try {
-          const { benefitsId } = req.body;
+          const { benefitsId, fiscalYearId } = req.body;
+
+           if (!fiscalYearId || !ObjectId.isValid(fiscalYearId)) {
+            return res.status(400).send({
+              success: false,
+              message: "Invalid Fiscal Year ID"
+            });
+          }
 
           if (!benefitsId || !ObjectId.isValid(benefitsId)) {
             return res.status(400).send({
@@ -137,6 +145,20 @@ async function run() {
               message: "Please select an Excel file"
             });
           }
+
+
+          // Find Selected Fiscal Year
+          const fiscalyear = await fiscalyearCollection.findOne({
+            _id: new ObjectId(fiscalYearId)
+          });
+
+          if (!fiscalyear) {
+            return res.status(404).send({
+              success: false,
+              message: "Fiscal Year not found"
+            });
+          }
+
 
           // Find Selected Benefit
           const benefit = await benefitCollection.findOne({
@@ -172,6 +194,8 @@ async function run() {
           // Add Benefit ID and Name to Every Row
           const documents = rows.map((row) => ({
             ...row,
+            fiscalYearId: fiscalyear._id,
+            fiscalYear: fiscalyear.fiscalYear,
             benefitsId: benefit._id,
             benefitsName: benefit.benefitsName,
             createdAt: new Date()
@@ -198,21 +222,53 @@ async function run() {
       }
     );
 
-    // Get beneficiaries Data
+
+    // Get beneficiaries Data with Pagination
     app.get("/beneficiaries-data", async (req, res) => {
       try {
+        const page = parseInt(req.query.page) || 1;
+        const limit = parseInt(req.query.limit) || 10;
+
+        const skip = (page - 1) * limit;
+
+        const totalBeneficiaries =
+          await beneficiariesCollection.countDocuments();
+
         const result = await beneficiariesCollection
           .find({})
           .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(limit)
           .toArray();
 
-        res.send(result);
+        res.send({
+          beneficiaries: result,
+          totalBeneficiaries,
+          totalPages: Math.ceil(totalBeneficiaries / limit),
+          currentPage: page,
+        });
       } catch (error) {
         res.status(500).send({
-          message: error.message
+          message: error.message,
         });
       }
     });
+
+    // Get beneficiaries Data
+    // app.get("/beneficiaries-data", async (req, res) => {
+    //   try {
+    //     const result = await beneficiariesCollection
+    //       .find({})
+    //       .sort({ createdAt: -1 })
+    //       .toArray();
+
+    //     res.send(result);
+    //   } catch (error) {
+    //     res.status(500).send({
+    //       message: error.message
+    //     });
+    //   }
+    // });
 
     // User route
       app.post("/users", async (req, res) => {
@@ -240,6 +296,48 @@ async function run() {
         const id = req.params.id;
         const query = { _id: new ObjectId(id) };
         const result = await userCollection.deleteOne(query);
+        res.send(result);
+      });
+
+
+    // Fiscal Year route
+      app.post("/fiscalyears", async (req, res) => {
+        const fiscalYears = req.body;
+        const result = await fiscalyearCollection.insertOne(fiscalYears);
+        res.send(result);
+      });
+
+      app.get("/fiscalyears", async (req, res) => {
+        const query = fiscalyearCollection.find();
+        const result = await query.toArray();
+        res.send(result);
+      });
+
+      app.delete("/fiscalyear/:id", async (req, res) => {
+        const id = req.params.id;
+        const query = { _id: new ObjectId(id) };
+        const result = await fiscalyearCollection.deleteOne(query);
+        res.send(result);
+      });
+
+      app.put("/fiscalyear/:id", async (req, res) => {
+        const fyId = req.params.id;
+        console.log("Update Data Found",fyId);
+        const project = req.body;
+        const filter = { _id: new ObjectId(fyId) };
+        const option = { upsert: true };
+        
+        const updatedFiscalYear = {
+          $set: {
+            fiscalYear: project.fiscalYear,
+          },
+        };
+
+        const result = await fiscalyearCollection.updateOne(
+          filter,
+          updatedFiscalYear,
+          option
+        );
         res.send(result);
       });
 
