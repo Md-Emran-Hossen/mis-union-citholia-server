@@ -91,13 +91,10 @@ async function run() {
     const projectCollection = client.db("db_mis_union_citholia").collection("projects");
     const beneficiariesCollection = client.db("db_mis_union_citholia").collection("beneficiaries");
     const fiscalyearCollection = client.db("db_mis_union_citholia").collection("fiscalyears");
-
+    const projecttypeCollection = client.db("db_mis_union_citholia").collection("projecttypes");
+    
     const movieCollection = client.db("sample_mflix").collection("movies");
     
-    
-    const experienceCollection = client.db("my_Portfolio_db").collection("experiences");
-    
-
     // Multer Configuration
     const storage = multer.memoryStorage();
 
@@ -181,7 +178,8 @@ async function run() {
 
           const rows = XLSX.utils.sheet_to_json(worksheet, {
             defval: "",
-            raw: false
+            // raw: false
+            blankrows: false
           });
 
           if (rows.length === 0) {
@@ -191,8 +189,17 @@ async function run() {
             });
           }
 
+           // Remove Empty Columns
+          const filteredData = rows.map((item) => {
+            return Object.fromEntries(
+              Object.entries(item).filter(([key]) => {
+                return !key.startsWith("__EMPTY");
+              })
+            );
+          });
+
           // Add Benefit ID and Name to Every Row
-          const documents = rows.map((row) => ({
+          const documents = filteredData.map((row) => ({
             ...row,
             fiscalYearId: fiscalyear._id,
             fiscalYear: fiscalyear.fiscalYear,
@@ -222,6 +229,110 @@ async function run() {
       }
     );
 
+    // Upload Excel with Project Type ID and Name
+    app.post(
+      "/upload-projects-excel",
+      upload.single("excelFile"),
+      async (req, res) => {
+        try {
+          const { projectsTypeId, fiscalYearId } = req.body;
+
+           if (!fiscalYearId || !ObjectId.isValid(fiscalYearId)) {
+            return res.status(400).send({
+              success: false,
+              message: "Invalid Fiscal Year ID"
+            });
+          }
+
+          if (!projectsTypeId || !ObjectId.isValid(projectsTypeId)) {
+            return res.status(400).send({
+              success: false,
+              message: "Invalid Project Type ID"
+            });
+          }
+
+          if (!req.file) {
+            return res.status(400).send({
+              success: false,
+              message: "Please select an Excel file"
+            });
+          }
+
+
+          // Find Selected Fiscal Year
+          const fiscalyear = await fiscalyearCollection.findOne({
+            _id: new ObjectId(fiscalYearId)
+          });
+
+          if (!fiscalyear) {
+            return res.status(404).send({
+              success: false,
+              message: "Fiscal Year not found"
+            });
+          }
+
+
+          // Find Selected project name
+          const projectType = await projecttypeCollection.findOne({
+            _id: new ObjectId(projectsTypeId)
+          });
+
+          if (!projectType) {
+            return res.status(404).send({
+              success: false,
+              message: "Project type not found"
+            });
+          }
+
+          // Read Excel File
+          const workbook = XLSX.read(req.file.buffer, {
+            type: "buffer"
+          });
+
+          const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+
+          const rows = XLSX.utils.sheet_to_json(worksheet, {
+            defval: "",
+            raw: false
+          });
+
+          if (rows.length === 0) {
+            return res.status(400).send({
+              success: false,
+              message: "Excel file is empty"
+            });
+          }
+
+          // Add Project Type ID, project Type, Fiscal Year ID and Fiscal Year  to Every Row
+          const documents = rows.map((row) => ({
+            ...row,
+            fiscalYearId: fiscalyear._id,
+            fiscalYear: fiscalyear.fiscalYear,
+            projectsTypeId: projectType._id,
+            projectTypes: projectType.projectTypes,
+            createdAt: new Date()
+          }));
+
+          // Insert MongoDB
+          const result = await projectCollection
+            .insertMany(documents);
+
+          res.status(201).send({
+            success: true,
+            message: "Projects uploaded successfully",
+            insertedCount: result.insertedCount
+          });
+
+        } catch (error) {
+          console.error(error);
+
+          res.status(500).send({
+            success: false,
+            message: error.message
+          });
+        }
+      }
+    );
 
     // Get beneficiaries Data with Pagination
     app.get("/beneficiaries-data", async (req, res) => {
@@ -245,6 +356,316 @@ async function run() {
           beneficiaries: result,
           totalBeneficiaries,
           totalPages: Math.ceil(totalBeneficiaries / limit),
+          currentPage: page,
+        });
+      } catch (error) {
+        res.status(500).send({
+          message: error.message,
+        });
+      }
+    });
+
+    app.get("/filter-beneficiaries-data", async (req, res) => {
+      try {
+        const {
+          page = 1,
+          limit = 10,
+          fiscalYearId,
+          benefitsId,
+          identificationNumber,
+          mobileNo,
+        } = req.query;
+
+        const currentPage = Math.max(
+          1,
+          parseInt(page, 10) || 1
+        );
+
+        const pageLimit = Math.min(
+          100,
+          Math.max(1, parseInt(limit, 10) || 10)
+        );
+
+        const skip = (currentPage - 1) * pageLimit;
+
+        const query = {};
+
+        // Fiscal Year Filter
+        if (fiscalYearId) {
+          if (!ObjectId.isValid(fiscalYearId)) {
+            return res.status(400).send({
+              message: "Invalid fiscal year ID",
+            });
+          }
+
+          query.fiscalYearId = new ObjectId(
+            fiscalYearId
+          );
+        }
+
+        // Benefits Filter
+        if (benefitsId) {
+          if (!ObjectId.isValid(benefitsId)) {
+            return res.status(400).send({
+              message: "Invalid benefits ID",
+            });
+          }
+
+          query.benefitsId = new ObjectId(
+            benefitsId
+          );
+        }
+
+        // Identification Number Filter
+        if (identificationNumber) {
+          query.identificationNumber = {
+            $regex: identificationNumber,
+            $options: "i",
+          };
+        }
+
+        // Mobile Number Filter
+        if (mobileNo) {
+          query.mobileNo = {
+            $regex: mobileNo,
+            $options: "i",
+          };
+        }
+
+        const totalBeneficiaries =
+          await beneficiariesCollection.countDocuments(
+            query
+          );
+
+        const beneficiaries =
+          await beneficiariesCollection
+            .find(query)
+            .sort({ _id: -1 })
+            .skip(skip)
+            .limit(pageLimit)
+            .toArray();
+
+        const totalPages = Math.ceil(
+          totalBeneficiaries / pageLimit
+        );
+
+        res.send({
+          beneficiaries,
+          totalBeneficiaries,
+          totalPages,
+          currentPage,
+        });
+      } catch (error) {
+        console.error(error);
+
+        res.status(500).send({
+          message: "Failed to load beneficiaries",
+        });
+      }
+    });
+
+    // ===================================
+// COMPLETE BENEFICIARY DASHBOARD API
+// ===================================
+
+    app.get("/api/beneficiaries/dashboard", async (req, res) => {
+      try {
+
+        const { fiscalYearId } = req.query;
+
+        const match = {};
+
+        if (fiscalYearId) {
+          match.fiscalYearId = fiscalYearId;
+        }
+
+        // Run all database operations simultaneously
+        const [
+          categoryResult,
+          totalDocuments,
+          uniqueResult
+        ] = await Promise.all([
+
+          // 1. Category-wise Beneficiary Count
+          beneficiariesCollection.aggregate([
+            {
+              $match: match
+            },
+            {
+              $match: {
+                benefitsName: {
+                  $exists: true,
+                  $nin: ["", null]
+                },
+                identificationNumber: {
+                  $exists: true,
+                  $nin: ["", null]
+                }
+              }
+            },
+            {
+              $group: {
+                _id: {
+                  benefitsName: "$benefitsName",
+                  identificationNumber: "$identificationNumber"
+                }
+              }
+            },
+            {
+              $group: {
+                _id: "$_id.benefitsName",
+                totalBeneficiaries: {
+                  $sum: 1
+                }
+              }
+            },
+            {
+              $project: {
+                _id: 0,
+                benefitsName: "$_id",
+                totalBeneficiaries: 1
+              }
+            },
+            {
+              $sort: {
+                benefitsName: 1
+              }
+            }
+          ]).toArray(),
+
+          // 2. Total Beneficiary Records
+          beneficiariesCollection.countDocuments(match),
+
+          // 3. Total Unique Beneficiaries
+          beneficiariesCollection.aggregate([
+            {
+              $match: {
+                ...match,
+                identificationNumber: {
+                  $exists: true,
+                  $nin: ["", null]
+                }
+              }
+            },
+            {
+              $group: {
+                _id: "$identificationNumber"
+              }
+            },
+            {
+              $count: "total"
+            }
+          ]).toArray()
+
+        ]);
+
+        // Unique beneficiary count
+        const uniqueBeneficiaries = uniqueResult.length
+          ? uniqueResult[0].total
+          : 0;
+
+        res.status(200).json({
+
+          success: true,
+
+          totalBeneficiaries: totalDocuments,
+
+          uniqueBeneficiaries: uniqueBeneficiaries,
+
+          categories: categoryResult
+        });
+
+      } catch (error) {
+
+        console.error("Dashboard API Error:", error);
+
+        res.status(500).json({
+          success: false,
+          message: error.message
+        });
+
+      }
+    });
+
+    // Load Beneficiaries Get By Id
+    app.get("/beneficiary/:id", async (req, res) => {
+        const id = req.params.id;
+        const query = { _id: new ObjectId(id) };
+        const result = await beneficiariesCollection.findOne(query);
+        res.send(result);
+    });
+    
+    // Load all Beneficiaries Data 
+    app.get("/beneficiaries", async (req, res) => {
+        const query = beneficiariesCollection.find();
+        const result = await query.toArray();
+        res.send(result);
+    });
+
+    // Update Beneficiaries Collection
+    app.put("/beneficiary/:id", async (req, res) => {
+        const bId = req.params.id;
+        console.log("Beneficiary Data Found",bId);
+        const beneficiaryData = req.body;
+        const filter = { _id: new ObjectId(bId) };
+        const option = { upsert: true };
+        
+        const updatedBeneficiaryData = {
+          $set: {
+            beneficiaryName: beneficiaryData.beneficiaryName,
+            fatherName: beneficiaryData.fatherName,
+            motherName: beneficiaryData.motherName,
+            gender: beneficiaryData.gender,
+            spouse: beneficiaryData.spouse,
+            holdingNo: beneficiaryData.holdingNo,
+            ward: beneficiaryData.ward,
+            village: beneficiaryData.village,
+            identificationNumber: beneficiaryData.identificationNumber,
+            dob: beneficiaryData.dob,
+            mobileNo: beneficiaryData.mobileNo,
+            benefitsName: beneficiaryData.benefitsName,
+            fiscalYear: beneficiaryData.fiscalYear              
+          },
+        };
+
+        const result = await beneficiariesCollection.updateOne(
+          filter,
+          updatedBeneficiaryData,
+          option
+        );
+      res.send(result);
+    });
+
+    // Delete data from beneficiaries collection 
+    app.delete("/beneficiary/:id", async (req, res) => {
+        const id = req.params.id;
+        const query = { _id: new ObjectId(id) };
+        const result = await beneficiariesCollection.deleteOne(query);
+        res.send(result);
+      });
+
+     // Get projects Data with Pagination
+    app.get("/projects-data", async (req, res) => {
+      try {
+        const page = parseInt(req.query.page) || 1;
+        const limit = parseInt(req.query.limit) || 10;
+
+        const skip = (page - 1) * limit;
+
+        const totalProjects =
+          await projectCollection.countDocuments();
+
+        const result = await projectCollection
+          .find({})
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(limit)
+          .toArray();
+
+        res.send({
+          projects: result,
+          totalProjects,
+          totalPages: Math.ceil(totalProjects / limit),
           currentPage: page,
         });
       } catch (error) {
@@ -299,7 +720,6 @@ async function run() {
         res.send(result);
       });
 
-
     // Fiscal Year route
       app.post("/fiscalyears", async (req, res) => {
         const fiscalYears = req.body;
@@ -310,6 +730,14 @@ async function run() {
       app.get("/fiscalyears", async (req, res) => {
         const query = fiscalyearCollection.find();
         const result = await query.toArray();
+        res.send(result);
+      });
+      
+      // Load Fiscal Year Get By Id
+      app.get("/fiscalyear/:id", async (req, res) => {
+        const id = req.params.id;
+        const query = { _id: new ObjectId(id) };
+        const result = await fiscalyearCollection.findOne(query);
         res.send(result);
       });
 
@@ -354,6 +782,104 @@ async function run() {
         res.send(result);
       });
 
+      app.get("/filter-projects-data", async (req, res) => {
+      try {
+        const {
+          page = 1,
+          limit = 10,
+          fiscalYearId,
+          projectsTypeId,
+          projectsName
+        } = req.query;
+
+        const currentPage = Math.max(
+          1,
+          parseInt(page, 10) || 1
+        );
+
+        const pageLimit = Math.min(
+          100,
+          Math.max(1, parseInt(limit, 10) || 10)
+        );
+
+        const skip = (currentPage - 1) * pageLimit;
+
+        const query = {};
+
+        // Fiscal Year Filter
+        if (fiscalYearId) {
+          if (!ObjectId.isValid(fiscalYearId)) {
+            return res.status(400).send({
+              message: "অর্থবছর সঠিক নয়",
+            });
+          }
+
+          query.fiscalYearId = new ObjectId(
+            fiscalYearId
+          );
+        }
+
+        // Project Type Filter
+        if (projectsTypeId) {
+          if (!ObjectId.isValid(projectsTypeId)) {
+            return res.status(400).send({
+              message: "প্রকল্পের ধরনের নাম সঠিক নয়",
+            });
+          }
+
+          query.projectsTypeId = new ObjectId(
+            projectsTypeId
+          );
+        }
+
+        // Projects Name Filter
+        if (projectsName) {
+          query.projectsName = {
+            $regex: projectsName,
+            $options: "i",
+          };
+        }
+
+        const totalProjects =
+          await projectCollection.countDocuments(
+            query
+          );
+
+        const projects =
+          await projectCollection
+            .find(query)
+            .sort({ _id: -1 })
+            .skip(skip)
+            .limit(pageLimit)
+            .toArray();
+
+        const totalPages = Math.ceil(
+          totalProjects / pageLimit
+        );
+
+        res.send({
+          projects,
+          totalProjects,
+          totalPages,
+          currentPage,
+        });
+      } catch (error) {
+        console.error(error);
+
+        res.status(500).send({
+          message: "উপকারভোগী ডেটা লোড করতে ব্যর্থ হয়েছে",
+        });
+      }
+    });
+
+      // Load Project Data Get By Id
+      app.get("/project/:id", async (req, res) => {
+        const id = req.params.id;
+        const query = { _id: new ObjectId(id) };
+        const result = await projectCollection.findOne(query);
+        res.send(result);
+      });
+
       app.delete("/project/:id", async (req, res) => {
         const id = req.params.id;
         const query = { _id: new ObjectId(id) };
@@ -371,12 +897,71 @@ async function run() {
         const updatedProject = {
           $set: {
             projectsName: project.projectsName,
+            projectsDetails: project.projectsDetails,
+            projectBudget: project.projectBudget,
+            projectImplementingPerson: project.projectImplementingPerson,
+            numberOfBeneficiaries: project.numberOfBeneficiaries,
+            projectLocation: project.projectLocation,
+            ward: project.ward,
+            village: project.village,
+            locationInMap: project.locationInMap,
+            fiscalYear: project.fiscalYear,
+            projectTypes: project.projectTypes
           },
         };
 
         const result = await projectCollection.updateOne(
           filter,
           updatedProject,
+          option
+        );
+        res.send(result);
+      });
+
+      // Project Type Names route
+      app.post("/projecttypes", async (req, res) => {
+        const projectType = req.body;
+        const result = await projecttypeCollection.insertOne(projectType);
+        res.send(result);
+      });
+
+      app.get("/projecttypes", async (req, res) => {
+        const query = projecttypeCollection.find();
+        const result = await query.toArray();
+        res.send(result);
+      });
+
+      // Load Project Type get by id
+      app.get("/projecttype/:id", async (req, res) => {
+        const id = req.params.id;
+        const query = { _id: new ObjectId(id) };
+        const result = await projecttypeCollection.findOne(query);
+        res.send(result);
+      });
+
+      app.delete("/projecttype/:id", async (req, res) => {
+        const id = req.params.id;
+        const query = { _id: new ObjectId(id) };
+        const result = await projecttypeCollection.deleteOne(query);
+        res.send(result);
+      });
+
+      app.put("/projecttype/:id", async (req, res) => {
+        const ptId = req.params.id;
+        console.log("Update Data Found",ptId);
+        const project = req.body;
+        const filter = { _id: new ObjectId(ptId) };
+        const option = { upsert: true };
+        
+        const updatedProjectType = {
+          $set: {
+            projectTypes: project.projectTypes,
+          },
+        };
+
+        const result = await projecttypeCollection.updateOne(
+          filter,
+          updatedProjectType,
           option
         );
         res.send(result);
@@ -393,6 +978,14 @@ async function run() {
       app.get("/benefits", async (req, res) => {
         const query = benefitCollection.find();
         const result = await query.toArray();
+        res.send(result);
+      });
+
+       // Load Benefit Get By Id
+      app.get("/benefit/:id", async (req, res) => {
+        const id = req.params.id;
+        const query = { _id: new ObjectId(id) };
+        const result = await benefitCollection.findOne(query);
         res.send(result);
       });
 
@@ -424,164 +1017,58 @@ async function run() {
         res.send(result);
       });
 
-    // Services route
-      app.post("/services", async (req, res) => {
-        const service = req.body;
-        const result = await serviceCollection.insertOne(service);
-        console.log("Services Info: ", result);
-        res.send(result);
-      });
-
-      app.get("/services", async (req, res) => {
-        const query = serviceCollection.find();
-        const result = await query.toArray();
-        res.send(result);
-      });
-
-      app.delete("/service/:id", async (req, res) => {
-        const id = req.params.id;
-        const query = { _id: new ObjectId(id) };
-        const result = await serviceCollection.deleteOne(query);
-        res.send(result);
-      });
-
-    
     // project route
-      app.post("/projects", async (req, res) => {
-        const projects = req.body;
-        const result = await projectCollection.insertOne(projects);
-        console.log("Project Info: ", result);
-        res.send(result);
-      });
+      // app.post("/projects", async (req, res) => {
+      //   const projects = req.body;
+      //   const result = await projectCollection.insertOne(projects);
+      //   console.log("Project Info: ", result);
+      //   res.send(result);
+      // });
 
-      app.get("/movies", async (req, res) => {
-        const query = movieCollection.find();
-        const result = await query.toArray();
-        res.send(result);
-      });
+      // app.get("/movies", async (req, res) => {
+      //   const query = movieCollection.find();
+      //   const result = await query.toArray();
+      //   res.send(result);
+      // });
 
-      app.delete("/project/:id", async (req, res) => {
-        const id = req.params.id;
-        const query = { _id: new ObjectId(id) };
-        const result = await projectCollection.deleteOne(query);
-        res.send(result);
-      });
+      // app.delete("/project/:id", async (req, res) => {
+      //   const id = req.params.id;
+      //   const query = { _id: new ObjectId(id) };
+      //   const result = await projectCollection.deleteOne(query);
+      //   res.send(result);
+      // });
   
-      app.get("/project/:id", async (req, res) => {
-        const id = req.params.id;
-        const query = { _id: new ObjectId(id) };
-        const result = await projectCollection.findOne(query);
-        res.send(result);
-      });
+      // app.get("/project/:id", async (req, res) => {
+      //   const id = req.params.id;
+      //   const query = { _id: new ObjectId(id) };
+      //   const result = await projectCollection.findOne(query);
+      //   res.send(result);
+      // });
   
-      app.put("/project/:id", async (req, res) => {
-        const pId = req.params.id;
-        console.log("Update Data Found",pId);
-        const project = req.body;
-        const filter = { _id: new ObjectId(pId) };
-        const option = { upsert: true };
+      // app.put("/project/:id", async (req, res) => {
+      //   const pId = req.params.id;
+      //   console.log("Update Data Found",pId);
+      //   const project = req.body;
+      //   const filter = { _id: new ObjectId(pId) };
+      //   const option = { upsert: true };
         
-        const updatedProject = {
-          $set: {
-            projectName: project.projectName,
-            projectLiveUrl: project.projectLiveUrl,
-            gitHubUrl: project.gitHubUrl,
-            description: project.description,
-          },
-        };
+      //   const updatedProject = {
+      //     $set: {
+      //       projectName: project.projectName,
+      //       projectLiveUrl: project.projectLiveUrl,
+      //       gitHubUrl: project.gitHubUrl,
+      //       description: project.description,
+      //     },
+      //   };
 
-        const result = await projectCollection.updateOne(
-          filter,
-          updatedProject,
-          option
-        );
-        res.send(result);
-      });
+      //   const result = await projectCollection.updateOne(
+      //     filter,
+      //     updatedProject,
+      //     option
+      //   );
+      //   res.send(result);
+      // });
   
-
-    // technology route
-      app.post("/technologies", async (req, res) => {
-        const technology = req.body;
-        const result = await technologyCollection.insertOne(technology);
-        console.log("Technology Info: ", result);
-        res.send(result);
-      });
-
-      app.get("/technologies", async (req, res) => {
-        const query = technologyCollection.find();
-        const result = await query.toArray();
-        res.send(result);
-      });
-
-      app.delete("/technology/:id", async (req, res) => {
-        const id = req.params.id;
-        const query = { _id: new ObjectId(id) };
-        const result = await technologyCollection.deleteOne(query);
-        res.send(result);
-      });
-
-    // Services route
-      app.post("/services", async (req, res) => {
-        const service = req.body;
-        const result = await serviceCollection.insertOne(service);
-        console.log("Services Info: ", result);
-        res.send(result);
-      });
-
-      app.get("/services", async (req, res) => {
-        const query = serviceCollection.find();
-        const result = await query.toArray();
-        res.send(result);
-      });
-
-      app.delete("/service/:id", async (req, res) => {
-        const id = req.params.id;
-        const query = { _id: new ObjectId(id) };
-        const result = await serviceCollection.deleteOne(query);
-        res.send(result);
-      });
-
-    // education section
-      app.post("/educations", async (req, res) => {
-        const educations = req.body;
-        const result = await educationCollection.insertOne(educations);
-        console.log("Education Info: ", result);
-        res.send(result);
-      });
-
-      app.get("/educations", async (req, res) => {
-        const query = educationCollection.find();
-        const result = await query.toArray();
-        res.send(result);
-      });
-
-      app.delete("/education/:id", async (req, res) => {
-        const id = req.params.id;
-        const query = { _id: new ObjectId(id) };
-        const result = await educationCollection.deleteOne(query);
-        res.send(result);
-      });
-
-    // experience section
-       app.post("/experiences", async (req, res) => {
-        const experience = req.body;
-        const result = await experienceCollection.insertOne(experience);
-        console.log("Experience Info: ", result);
-        res.send(result);
-      });
-
-      app.get("/experiences", async (req, res) => {
-        const query = experienceCollection.find();
-        const result = await query.toArray();
-        res.send(result);
-      });
-
-      app.delete("/experience/:id", async (req, res) => {
-        const id = req.params.id;
-        const query = { _id: new ObjectId(id) };
-        const result = await experienceCollection.deleteOne(query);
-        res.send(result);
-      });
 
     // Comment out before vercel hosting.
     await client.db("admin").command({ ping: 1 });
