@@ -82,7 +82,7 @@ const client = new MongoClient(uri, {
 async function run() {
   try {
     // Connect the client to the server	(optional starting in v4.7)
-    
+
     await client.connect();
 
     // Send a ping to confirm a successful connection
@@ -92,9 +92,9 @@ async function run() {
     const beneficiariesCollection = client.db("db_mis_union_citholia").collection("beneficiaries");
     const fiscalyearCollection = client.db("db_mis_union_citholia").collection("fiscalyears");
     const projecttypeCollection = client.db("db_mis_union_citholia").collection("projecttypes");
-    
+
     const movieCollection = client.db("sample_mflix").collection("movies");
-    
+
     // Multer Configuration
     const storage = multer.memoryStorage();
 
@@ -122,7 +122,7 @@ async function run() {
         try {
           const { benefitsId, fiscalYearId } = req.body;
 
-           if (!fiscalYearId || !ObjectId.isValid(fiscalYearId)) {
+          if (!fiscalYearId || !ObjectId.isValid(fiscalYearId)) {
             return res.status(400).send({
               success: false,
               message: "Invalid Fiscal Year ID"
@@ -189,7 +189,7 @@ async function run() {
             });
           }
 
-           // Remove Empty Columns
+          // Remove Empty Columns
           const filteredData = rows.map((item) => {
             return Object.fromEntries(
               Object.entries(item).filter(([key]) => {
@@ -237,7 +237,7 @@ async function run() {
         try {
           const { projectsTypeId, fiscalYearId } = req.body;
 
-           if (!fiscalYearId || !ObjectId.isValid(fiscalYearId)) {
+          if (!fiscalYearId || !ObjectId.isValid(fiscalYearId)) {
             return res.status(400).send({
               success: false,
               message: "Invalid Fiscal Year ID"
@@ -334,6 +334,7 @@ async function run() {
       }
     );
 
+    
     // Get beneficiaries Data with Pagination
     app.get("/beneficiaries-data", async (req, res) => {
       try {
@@ -347,7 +348,7 @@ async function run() {
 
         const result = await beneficiariesCollection
           .find({})
-          .sort({ createdAt: -1 })
+          .sort({ createdAt: 1 })  // -1 for descending order; 1 for assending order
           .skip(skip)
           .limit(limit)
           .toArray();
@@ -465,8 +466,8 @@ async function run() {
     });
 
     // ===================================
-// COMPLETE BENEFICIARY DASHBOARD API
-// ===================================
+    // COMPLETE BENEFICIARY DASHBOARD API
+    // ===================================
 
     app.get("/api/beneficiaries/dashboard", async (req, res) => {
       try {
@@ -587,64 +588,71 @@ async function run() {
       }
     });
 
-    // Load Beneficiaries Get By Id
-    app.get("/beneficiary/:id", async (req, res) => {
-        const id = req.params.id;
-        const query = { _id: new ObjectId(id) };
-        const result = await beneficiariesCollection.findOne(query);
-        res.send(result);
+    // BeneficiariesCollection route
+    app.post("/beneficiaries", async (req, res) => {
+      const project = req.body;
+      const result = await beneficiariesCollection.insertOne(project);
+      res.send(result);
     });
     
+    // Load Beneficiaries Get By Id
+    app.get("/beneficiary/:id", async (req, res) => {
+      const id = req.params.id;
+      const query = { _id: new ObjectId(id) };
+      const result = await beneficiariesCollection.findOne(query);
+      res.send(result);
+    });
+
     // Load all Beneficiaries Data 
     app.get("/beneficiaries", async (req, res) => {
-        const query = beneficiariesCollection.find();
-        const result = await query.toArray();
-        res.send(result);
+      const query = beneficiariesCollection.find();
+      const result = await query.toArray();
+      res.send(result);
     });
 
     // Update Beneficiaries Collection
     app.put("/beneficiary/:id", async (req, res) => {
-        const bId = req.params.id;
-        console.log("Beneficiary Data Found",bId);
-        const beneficiaryData = req.body;
-        const filter = { _id: new ObjectId(bId) };
-        const option = { upsert: true };
-        
-        const updatedBeneficiaryData = {
-          $set: {
-            beneficiaryName: beneficiaryData.beneficiaryName,
-            fatherName: beneficiaryData.fatherName,
-            motherName: beneficiaryData.motherName,
-            gender: beneficiaryData.gender,
-            spouse: beneficiaryData.spouse,
-            holdingNo: beneficiaryData.holdingNo,
-            ward: beneficiaryData.ward,
-            village: beneficiaryData.village,
-            identificationNumber: beneficiaryData.identificationNumber,
-            dob: beneficiaryData.dob,
-            mobileNo: beneficiaryData.mobileNo,
-            benefitsName: beneficiaryData.benefitsName,
-            fiscalYear: beneficiaryData.fiscalYear              
-          },
-        };
+      const bId = req.params.id;
+      console.log("Beneficiary Data Found", bId);
+      const beneficiaryData = req.body;
+      const filter = { _id: new ObjectId(bId) };
+      const option = { upsert: true };
 
-        const result = await beneficiariesCollection.updateOne(
-          filter,
-          updatedBeneficiaryData,
-          option
-        );
+      const updatedBeneficiaryData = {
+        $set: {
+          beneficiaryName: beneficiaryData.beneficiaryName,
+          fatherName: beneficiaryData.fatherName,
+          motherName: beneficiaryData.motherName,
+          gender: beneficiaryData.gender,
+          spouse: beneficiaryData.spouse,
+          holdingNo: beneficiaryData.holdingNo,
+          ward: beneficiaryData.ward,
+          village: beneficiaryData.village,
+          identificationNumber: beneficiaryData.identificationNumber,
+          dob: beneficiaryData.dob,
+          mobileNo: beneficiaryData.mobileNo,
+          benefitsName: beneficiaryData.benefitsName,
+          fiscalYear: beneficiaryData.fiscalYear
+        },
+      };
+
+      const result = await beneficiariesCollection.updateOne(
+        filter,
+        updatedBeneficiaryData,
+        option
+      );
       res.send(result);
     });
 
     // Delete data from beneficiaries collection 
     app.delete("/beneficiary/:id", async (req, res) => {
-        const id = req.params.id;
-        const query = { _id: new ObjectId(id) };
-        const result = await beneficiariesCollection.deleteOne(query);
-        res.send(result);
-      });
+      const id = req.params.id;
+      const query = { _id: new ObjectId(id) };
+      const result = await beneficiariesCollection.deleteOne(query);
+      res.send(result);
+    });
 
-     // Get projects Data with Pagination
+    // Get projects Data with Pagination
     app.get("/projects-data", async (req, res) => {
       try {
         const page = parseInt(req.query.page) || 1;
@@ -657,7 +665,7 @@ async function run() {
 
         const result = await projectCollection
           .find({})
-          .sort({ createdAt: -1 })
+          .sort({ createdAt: 1 })
           .skip(skip)
           .limit(limit)
           .toArray();
@@ -675,114 +683,98 @@ async function run() {
       }
     });
 
-    // Get beneficiaries Data
-    // app.get("/beneficiaries-data", async (req, res) => {
-    //   try {
-    //     const result = await beneficiariesCollection
-    //       .find({})
-    //       .sort({ createdAt: -1 })
-    //       .toArray();
-
-    //     res.send(result);
-    //   } catch (error) {
-    //     res.status(500).send({
-    //       message: error.message
-    //     });
-    //   }
-    // });
-
     // User route
-      app.post("/users", async (req, res) => {
-        const user = req.body;
-        const result = await userCollection.insertOne(user);
-        console.log("User Info: ", result);
-        res.send(result);
-      });
+    app.post("/users", async (req, res) => {
+      const user = req.body;
+      const result = await userCollection.insertOne(user);
+      console.log("User Info: ", result);
+      res.send(result);
+    });
 
-      app.get("/users", async (req, res) => {
-        const query = userCollection.find();
-        const result = await query.toArray();
-        res.send(result);
-      });
+    app.get("/users", async (req, res) => {
+      const query = userCollection.find();
+      const result = await query.toArray();
+      res.send(result);
+    });
 
     // Fetch a user by Firebase uid
-      app.get("/user/:uid", async (req, res) => {
-        const uid = req.params.uid;
-        const query = { uid: uid };
-        const result = await userCollection.findOne(query);
-        res.send(result);
-      });
+    app.get("/user/:uid", async (req, res) => {
+      const uid = req.params.uid;
+      const query = { uid: uid };
+      const result = await userCollection.findOne(query);
+      res.send(result);
+    });
 
-      app.delete("/user/:id", async (req, res) => {
-        const id = req.params.id;
-        const query = { _id: new ObjectId(id) };
-        const result = await userCollection.deleteOne(query);
-        res.send(result);
-      });
+    app.delete("/user/:id", async (req, res) => {
+      const id = req.params.id;
+      const query = { _id: new ObjectId(id) };
+      const result = await userCollection.deleteOne(query);
+      res.send(result);
+    });
 
     // Fiscal Year route
-      app.post("/fiscalyears", async (req, res) => {
-        const fiscalYears = req.body;
-        const result = await fiscalyearCollection.insertOne(fiscalYears);
-        res.send(result);
-      });
+    app.post("/fiscalYears", async (req, res) => {
+      const fiscalYears = req.body;
+      const result = await fiscalyearCollection.insertOne(fiscalYears);
+      res.send(result);
+    });
 
-      app.get("/fiscalyears", async (req, res) => {
-        const query = fiscalyearCollection.find();
-        const result = await query.toArray();
-        res.send(result);
-      });
-      
-      // Load Fiscal Year Get By Id
-      app.get("/fiscalyear/:id", async (req, res) => {
-        const id = req.params.id;
-        const query = { _id: new ObjectId(id) };
-        const result = await fiscalyearCollection.findOne(query);
-        res.send(result);
-      });
+    app.get("/fiscalYears", async (req, res) => {
+      const query = fiscalyearCollection.find();
+      const result = await query.toArray();
+      res.send(result);
+    });
 
-      app.delete("/fiscalyear/:id", async (req, res) => {
-        const id = req.params.id;
-        const query = { _id: new ObjectId(id) };
-        const result = await fiscalyearCollection.deleteOne(query);
-        res.send(result);
-      });
+    // Load Fiscal Year Get By Id
+    app.get("/fiscalYear/:id", async (req, res) => {
+      const id = req.params.id;
+      const query = { _id: new ObjectId(id) };
+      const result = await fiscalyearCollection.findOne(query);
+      res.send(result);
+    });
 
-      app.put("/fiscalyear/:id", async (req, res) => {
-        const fyId = req.params.id;
-        console.log("Update Data Found",fyId);
-        const project = req.body;
-        const filter = { _id: new ObjectId(fyId) };
-        const option = { upsert: true };
-        
-        const updatedFiscalYear = {
-          $set: {
-            fiscalYear: project.fiscalYear,
-          },
-        };
+    app.delete("/fiscalYear/:id", async (req, res) => {
+      const id = req.params.id;
+      const query = { _id: new ObjectId(id) };
+      const result = await fiscalyearCollection.deleteOne(query);
+      res.send(result);
+    });
 
-        const result = await fiscalyearCollection.updateOne(
-          filter,
-          updatedFiscalYear,
-          option
-        );
-        res.send(result);
-      });
+    app.put("/fiscalYear/:id", async (req, res) => {
+      const fyId = req.params.id;
+      console.log("Update Data Found", fyId);
+      const project = req.body;
+      const filter = { _id: new ObjectId(fyId) };
+      const option = { upsert: true };
+
+      const updatedFiscalYear = {
+        $set: {
+          fiscalYear: project.fiscalYear,
+        },
+      };
+
+      const result = await fiscalyearCollection.updateOne(
+        filter,
+        updatedFiscalYear,
+        option
+      );
+      res.send(result);
+    });
 
     // Project route
-      app.post("/projects", async (req, res) => {
-        const project = req.body;
-        const result = await projectCollection.insertOne(project);
-        res.send(result);
-      });
+    app.post("/projects", async (req, res) => {
+      const project = req.body;
+      const result = await projectCollection.insertOne(project);
+      res.send(result);
+    });
 
-      app.get("/projects", async (req, res) => {
-        const query = projectCollection.find();
-        const result = await query.toArray();
-        res.send(result);
-      });
+    app.get("/projects", async (req, res) => {
+      const query = projectCollection.find();
+      const result = await query.toArray();
+      res.send(result);
+    });
 
-      app.get("/filter-projects-data", async (req, res) => {
+    app.get("/filter-projects-data", async (req, res) => {
       try {
         const {
           page = 1,
@@ -872,208 +864,279 @@ async function run() {
       }
     });
 
-      // Load Project Data Get By Id
-      app.get("/project/:id", async (req, res) => {
-        const id = req.params.id;
-        const query = { _id: new ObjectId(id) };
-        const result = await projectCollection.findOne(query);
-        res.send(result);
-      });
+    // Load Project Data Get By Id
+    app.get("/project/:id", async (req, res) => {
+      const id = req.params.id;
+      const query = { _id: new ObjectId(id) };
+      const result = await projectCollection.findOne(query);
+      res.send(result);
+    });
 
-      app.delete("/project/:id", async (req, res) => {
-        const id = req.params.id;
-        const query = { _id: new ObjectId(id) };
-        const result = await projectCollection.deleteOne(query);
-        res.send(result);
-      });
+    app.delete("/project/:id", async (req, res) => {
+      const id = req.params.id;
+      console.log("Deletd ID is:=",id);
+      const query = { _id: new ObjectId(id) };
+      const result = await projectCollection.deleteOne(query);
+      res.send(result);
+    });
 
-      app.put("/project/:id", async (req, res) => {
-        const pId = req.params.id;
-        console.log("Update Data Found",pId);
-        const project = req.body;
-        const filter = { _id: new ObjectId(pId) };
-        const option = { upsert: true };
-        
-        const updatedProject = {
-          $set: {
-            projectsName: project.projectsName,
-            projectsDetails: project.projectsDetails,
-            projectBudget: project.projectBudget,
-            projectImplementingPerson: project.projectImplementingPerson,
-            numberOfBeneficiaries: project.numberOfBeneficiaries,
-            projectLocation: project.projectLocation,
-            ward: project.ward,
-            village: project.village,
-            locationInMap: project.locationInMap,
-            fiscalYear: project.fiscalYear,
-            projectTypes: project.projectTypes
-          },
-        };
+    app.put("/project/:id", async (req, res) => {
+      const pId = req.params.id;
+      // console.log("Update Data Found", pId);
+      const project = req.body;
+      const filter = { _id: new ObjectId(pId) };
+      const option = { upsert: true };
 
-        const result = await projectCollection.updateOne(
-          filter,
-          updatedProject,
-          option
-        );
-        res.send(result);
-      });
+      const updatedProject = {
+        $set: {
+          projectsName: project.projectsName,
+          projectsDetails: project.projectsDetails,
+          projectBudget: project.projectBudget,
+          projectImplementingPerson: project.projectImplementingPerson,
+          numberOfBeneficiaries: project.numberOfBeneficiaries,
+          projectLocation: project.projectLocation,
+          ward: project.ward,
+          village: project.village,
+          locationInMap: project.locationInMap,
+          fiscalYear: project.fiscalYear,
+          projectTypes: project.projectTypes
+        },
+      };
 
-      // Project Type Names route
-      app.post("/projecttypes", async (req, res) => {
-        const projectType = req.body;
-        const result = await projecttypeCollection.insertOne(projectType);
-        res.send(result);
-      });
+      const result = await projectCollection.updateOne(
+        filter,
+        updatedProject,
+        option
+      );
+      res.send(result);
+    });
 
-      app.get("/projecttypes", async (req, res) => {
-        const query = projecttypeCollection.find();
-        const result = await query.toArray();
-        res.send(result);
-      });
+    // Load projects data for dashboard
+    app.get("/api/projects/dashboard", async (req, res) => {
+      try {
 
-      // Load Project Type get by id
-      app.get("/projecttype/:id", async (req, res) => {
-        const id = req.params.id;
-        const query = { _id: new ObjectId(id) };
-        const result = await projecttypeCollection.findOne(query);
-        res.send(result);
-      });
+        const { fiscalYearId } = req.query;
+        const match = {};
+        if (fiscalYearId) {
+          match.fiscalYearId = fiscalYearId;
+        }
+        const [
+          categoryResult,
+          totalDocuments
+        ] = await Promise.all([
 
-      app.delete("/projecttype/:id", async (req, res) => {
-        const id = req.params.id;
-        const query = { _id: new ObjectId(id) };
-        const result = await projecttypeCollection.deleteOne(query);
-        res.send(result);
-      });
+          // 1. Project Types-wise Count
+          projectCollection.aggregate([
+            {
+              $match: {
+                ...match,
+                projectTypes: {
+                  $exists: true,
+                  $nin: ["", null]
+                }
+              }
+            },
+            {
+              $group: {
+                _id: "$projectTypes",
+                totalProjects: {
+                  $sum: 1
+                }
+              }
+            },
+            {
+              $project: {
+                _id: 0,
+                projectTypes: "$_id",
+                totalProjects: 1
+              }
+            },
+            {
+              $sort: {
+                projectTypes: 1
+              }
+            }
 
-      app.put("/projecttype/:id", async (req, res) => {
-        const ptId = req.params.id;
-        console.log("Update Data Found",ptId);
-        const project = req.body;
-        const filter = { _id: new ObjectId(ptId) };
-        const option = { upsert: true };
-        
-        const updatedProjectType = {
-          $set: {
-            projectTypes: project.projectTypes,
-          },
-        };
+          ]).toArray(),
 
-        const result = await projecttypeCollection.updateOne(
-          filter,
-          updatedProjectType,
-          option
-        );
-        res.send(result);
-      });
+          // 2. Total Projects
+          projectCollection.countDocuments(match)
+
+        ]);
+
+        res.status(200).json({
+          success: true,
+          totalProjects: totalDocuments,
+          categories: categoryResult
+        });
+
+      } catch (error) {
+
+        console.error("Dashboard API Error:", error);
+
+        res.status(500).json({
+          success: false,
+          message: error.message
+        });
+      }
+    });
+
+    // Project Type Names route
+    app.post("/projectTypes", async (req, res) => {
+      const projectType = req.body;
+      const result = await projecttypeCollection.insertOne(projectType);
+      res.send(result);
+    });
+
+    app.get("/projectTypes", async (req, res) => {
+      const query = projecttypeCollection.find();
+      const result = await query.toArray();
+      res.send(result);
+    });
+
+    // Load Project Type Get By Id
+    app.get("/projectType/:id", async (req, res) => {
+      const id = req.params.id;
+      const query = { _id: new ObjectId(id) };
+      const result = await projecttypeCollection.findOne(query);
+      res.send(result);
+    });
+
+    app.delete("/projectType/:id", async (req, res) => {
+      const id = req.params.id;
+      const query = { _id: new ObjectId(id) };
+      const result = await projecttypeCollection.deleteOne(query);
+      res.send(result);
+    });
+
+    app.put("/projectType/:id", async (req, res) => {
+      const ptId = req.params.id;
+      // console.log("Update Data Found", ptId);
+      const project = req.body;
+      const filter = { _id: new ObjectId(ptId) };
+      const option = { upsert: true };
+
+      const updatedProjectType = {
+        $set: {
+          projectTypes: project.projectTypes,
+        },
+      };
+
+      const result = await projecttypeCollection.updateOne(
+        filter,
+        updatedProjectType,
+        option
+      );
+      res.send(result);
+    });
 
     // Benefit route
-      app.post("/benefits", async (req, res) => {
-        const benefit = req.body;
-        const result = await benefitCollection.insertOne(benefit);
-        console.log("Benefit Info: ", result);
-        res.send(result);
-      });
+    app.post("/benefits", async (req, res) => {
+      const benefit = req.body;
+      const result = await benefitCollection.insertOne(benefit);
+      console.log("Benefit Info: ", result);
+      res.send(result);
+    });
 
-      app.get("/benefits", async (req, res) => {
-        const query = benefitCollection.find();
-        const result = await query.toArray();
-        res.send(result);
-      });
+    app.get("/benefits", async (req, res) => {
+      const query = benefitCollection.find();
+      const result = await query.toArray();
+      res.send(result);
+    });
 
-       // Load Benefit Get By Id
-      app.get("/benefit/:id", async (req, res) => {
-        const id = req.params.id;
-        const query = { _id: new ObjectId(id) };
-        const result = await benefitCollection.findOne(query);
-        res.send(result);
-      });
+    // Load Benefit Get By Id
+    app.get("/benefit/:id", async (req, res) => {
+      const id = req.params.id;
+      const query = { _id: new ObjectId(id) };
+      const result = await benefitCollection.findOne(query);
+      res.send(result);
+    });
 
-      app.delete("/benefit/:id", async (req, res) => {
-        const id = req.params.id;
-        const query = { _id: new ObjectId(id) };
-        const result = await benefitCollection.deleteOne(query);
-        res.send(result);
-      });
+    app.delete("/benefit/:id", async (req, res) => {
+      const id = req.params.id;
+      const query = { _id: new ObjectId(id) };
+      const result = await benefitCollection.deleteOne(query);
+      res.send(result);
+    });
 
-      app.put("/benefit/:id", async (req, res) => {
-        const bId = req.params.id;
-        console.log("Update Data Found",bId);
-        const benefit = req.body;
-        const filter = { _id: new ObjectId(bId) };
-        const option = { upsert: true };
-        
-        const updatedBenefit = {
-          $set: {
-            benefitsName: benefit.benefitsName,
-          },
-        };
+    app.put("/benefit/:id", async (req, res) => {
+      const bId = req.params.id;
+      console.log("Update Data Found", bId);
+      const benefit = req.body;
+      const filter = { _id: new ObjectId(bId) };
+      const option = { upsert: true };
 
-        const result = await benefitCollection.updateOne(
-          filter,
-          updatedBenefit,
-          option
-        );
-        res.send(result);
-      });
+      const updatedBenefit = {
+        $set: {
+          benefitsName: benefit.benefitsName,
+        },
+      };
+
+      const result = await benefitCollection.updateOne(
+        filter,
+        updatedBenefit,
+        option
+      );
+      res.send(result);
+    });
 
     // project route
-      // app.post("/projects", async (req, res) => {
-      //   const projects = req.body;
-      //   const result = await projectCollection.insertOne(projects);
-      //   console.log("Project Info: ", result);
-      //   res.send(result);
-      // });
+    // app.post("/projects", async (req, res) => {
+    //   const projects = req.body;
+    //   const result = await projectCollection.insertOne(projects);
+    //   console.log("Project Info: ", result);
+    //   res.send(result);
+    // });
 
-      // app.get("/movies", async (req, res) => {
-      //   const query = movieCollection.find();
-      //   const result = await query.toArray();
-      //   res.send(result);
-      // });
+    // app.get("/movies", async (req, res) => {
+    //   const query = movieCollection.find();
+    //   const result = await query.toArray();
+    //   res.send(result);
+    // });
 
-      // app.delete("/project/:id", async (req, res) => {
-      //   const id = req.params.id;
-      //   const query = { _id: new ObjectId(id) };
-      //   const result = await projectCollection.deleteOne(query);
-      //   res.send(result);
-      // });
-  
-      // app.get("/project/:id", async (req, res) => {
-      //   const id = req.params.id;
-      //   const query = { _id: new ObjectId(id) };
-      //   const result = await projectCollection.findOne(query);
-      //   res.send(result);
-      // });
-  
-      // app.put("/project/:id", async (req, res) => {
-      //   const pId = req.params.id;
-      //   console.log("Update Data Found",pId);
-      //   const project = req.body;
-      //   const filter = { _id: new ObjectId(pId) };
-      //   const option = { upsert: true };
-        
-      //   const updatedProject = {
-      //     $set: {
-      //       projectName: project.projectName,
-      //       projectLiveUrl: project.projectLiveUrl,
-      //       gitHubUrl: project.gitHubUrl,
-      //       description: project.description,
-      //     },
-      //   };
+    // app.delete("/project/:id", async (req, res) => {
+    //   const id = req.params.id;
+    //   const query = { _id: new ObjectId(id) };
+    //   const result = await projectCollection.deleteOne(query);
+    //   res.send(result);
+    // });
 
-      //   const result = await projectCollection.updateOne(
-      //     filter,
-      //     updatedProject,
-      //     option
-      //   );
-      //   res.send(result);
-      // });
-  
+    // app.get("/project/:id", async (req, res) => {
+    //   const id = req.params.id;
+    //   const query = { _id: new ObjectId(id) };
+    //   const result = await projectCollection.findOne(query);
+    //   res.send(result);
+    // });
+
+    // app.put("/project/:id", async (req, res) => {
+    //   const pId = req.params.id;
+    //   console.log("Update Data Found",pId);
+    //   const project = req.body;
+    //   const filter = { _id: new ObjectId(pId) };
+    //   const option = { upsert: true };
+
+    //   const updatedProject = {
+    //     $set: {
+    //       projectName: project.projectName,
+    //       projectLiveUrl: project.projectLiveUrl,
+    //       gitHubUrl: project.gitHubUrl,
+    //       description: project.description,
+    //     },
+    //   };
+
+    //   const result = await projectCollection.updateOne(
+    //     filter,
+    //     updatedProject,
+    //     option
+    //   );
+    //   res.send(result);
+    // });
+
 
     // Comment out before vercel hosting.
     await client.db("admin").command({ ping: 1 });
     console.log("Pinged your deployment. You successfully connected to MongoDB!");
-    
+
   } finally {
     // Ensures that the client will close when you finish/error
     // await client.close();
@@ -1083,9 +1146,9 @@ async function run() {
 run().catch((error) => console.log(error));
 
 app.get("/", (req, res) => {
-    res.send("MIS Union Server is Running");
-  });
-  
-  app.listen(port, () => {
-    console.log(`MIS Union Server is Running on ${port}`);
-  });
+  res.send("MIS Union Server is Running");
+});
+
+app.listen(port, () => {
+  console.log(`MIS Union Server is Running on ${port}`);
+});
