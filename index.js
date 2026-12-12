@@ -93,7 +93,7 @@ async function run() {
     const fiscalyearCollection = client.db("db_mis_union_citholia").collection("fiscalyears");
     const projecttypeCollection = client.db("db_mis_union_citholia").collection("projecttypes");
 
-    const movieCollection = client.db("sample_mflix").collection("movies");
+    // const movieCollection = client.db("sample_mflix").collection("movies");
 
     // Multer Configuration
     const storage = multer.memoryStorage();
@@ -229,112 +229,6 @@ async function run() {
       }
     );
 
-    // Upload Excel with Project Type ID and Name
-    app.post(
-      "/upload-projects-excel",
-      upload.single("excelFile"),
-      async (req, res) => {
-        try {
-          const { projectsTypeId, fiscalYearId } = req.body;
-
-          if (!fiscalYearId || !ObjectId.isValid(fiscalYearId)) {
-            return res.status(400).send({
-              success: false,
-              message: "Invalid Fiscal Year ID"
-            });
-          }
-
-          if (!projectsTypeId || !ObjectId.isValid(projectsTypeId)) {
-            return res.status(400).send({
-              success: false,
-              message: "Invalid Project Type ID"
-            });
-          }
-
-          if (!req.file) {
-            return res.status(400).send({
-              success: false,
-              message: "Please select an Excel file"
-            });
-          }
-
-
-          // Find Selected Fiscal Year
-          const fiscalyear = await fiscalyearCollection.findOne({
-            _id: new ObjectId(fiscalYearId)
-          });
-
-          if (!fiscalyear) {
-            return res.status(404).send({
-              success: false,
-              message: "Fiscal Year not found"
-            });
-          }
-
-
-          // Find Selected project name
-          const projectType = await projecttypeCollection.findOne({
-            _id: new ObjectId(projectsTypeId)
-          });
-
-          if (!projectType) {
-            return res.status(404).send({
-              success: false,
-              message: "Project type not found"
-            });
-          }
-
-          // Read Excel File
-          const workbook = XLSX.read(req.file.buffer, {
-            type: "buffer"
-          });
-
-          const worksheet = workbook.Sheets[workbook.SheetNames[0]];
-
-          const rows = XLSX.utils.sheet_to_json(worksheet, {
-            defval: "",
-            raw: false
-          });
-
-          if (rows.length === 0) {
-            return res.status(400).send({
-              success: false,
-              message: "Excel file is empty"
-            });
-          }
-
-          // Add Project Type ID, project Type, Fiscal Year ID and Fiscal Year  to Every Row
-          const documents = rows.map((row) => ({
-            ...row,
-            fiscalYearId: fiscalyear._id,
-            fiscalYear: fiscalyear.fiscalYear,
-            projectsTypeId: projectType._id,
-            projectTypes: projectType.projectTypes,
-            createdAt: new Date()
-          }));
-
-          // Insert MongoDB
-          const result = await projectCollection
-            .insertMany(documents);
-
-          res.status(201).send({
-            success: true,
-            message: "Projects uploaded successfully",
-            insertedCount: result.insertedCount
-          });
-
-        } catch (error) {
-          console.error(error);
-
-          res.status(500).send({
-            success: false,
-            message: error.message
-          });
-        }
-      }
-    );
-
-    
     // Get beneficiaries Data with Pagination
     app.get("/beneficiaries-data", async (req, res) => {
       try {
@@ -594,7 +488,7 @@ async function run() {
       const result = await beneficiariesCollection.insertOne(project);
       res.send(result);
     });
-    
+
     // Load Beneficiaries Get By Id
     app.get("/beneficiary/:id", async (req, res) => {
       const id = req.params.id;
@@ -652,6 +546,111 @@ async function run() {
       res.send(result);
     });
 
+    // Upload Excel with Project Type ID and Name
+    app.post(
+      "/upload-projects-excel",
+      upload.single("excelFile"),
+      async (req, res) => {
+        try {
+          const { projectsTypeId, fiscalYearId } = req.body;
+
+          if (!fiscalYearId || !ObjectId.isValid(fiscalYearId)) {
+            return res.status(400).send({
+              success: false,
+              message: "Invalid Fiscal Year ID"
+            });
+          }
+
+          if (!projectsTypeId || !ObjectId.isValid(projectsTypeId)) {
+            return res.status(400).send({
+              success: false,
+              message: "Invalid Project Type ID"
+            });
+          }
+
+          if (!req.file) {
+            return res.status(400).send({
+              success: false,
+              message: "Please select an Excel file"
+            });
+          }
+
+
+          // Find Selected Fiscal Year
+          const fiscalyear = await fiscalyearCollection.findOne({
+            _id: new ObjectId(fiscalYearId)
+          });
+
+          if (!fiscalyear) {
+            return res.status(404).send({
+              success: false,
+              message: "Fiscal Year not found"
+            });
+          }
+
+
+          // Find Selected project name
+          const projectType = await projecttypeCollection.findOne({
+            _id: new ObjectId(projectsTypeId)
+          });
+
+          if (!projectType) {
+            return res.status(404).send({
+              success: false,
+              message: "Project type not found"
+            });
+          }
+
+          // Read Excel File
+          const workbook = XLSX.read(req.file.buffer, {
+            type: "buffer"
+          });
+
+          const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+
+          const rows = XLSX.utils.sheet_to_json(worksheet, {
+            defval: "",
+            raw: false
+          });
+
+          if (rows.length === 0) {
+            return res.status(400).send({
+              success: false,
+              message: "Excel file is empty"
+            });
+          }
+
+          // Add Project Type ID, project Type, Fiscal Year ID and Fiscal Year  to Every Row
+          const documents = rows.map((row) => ({
+            ...row,
+            fiscalYearId: fiscalyear._id,
+            fiscalYear: fiscalyear.fiscalYear,
+            projectsTypeId: projectType._id,
+            projectTypes: projectType.projectTypes,
+            createdAt: new Date()
+          }));
+
+          // Insert MongoDB
+          const result = await projectCollection
+            .insertMany(documents);
+
+          res.status(201).send({
+            success: true,
+            message: "Projects uploaded successfully",
+            insertedCount: result.insertedCount
+          });
+
+        } catch (error) {
+          console.error(error);
+
+          res.status(500).send({
+            success: false,
+            message: error.message
+          });
+        }
+      }
+    );
+
     // Get projects Data with Pagination
     app.get("/projects-data", async (req, res) => {
       try {
@@ -681,84 +680,6 @@ async function run() {
           message: error.message,
         });
       }
-    });
-
-    // User route
-    app.post("/users", async (req, res) => {
-      const user = req.body;
-      const result = await userCollection.insertOne(user);
-      console.log("User Info: ", result);
-      res.send(result);
-    });
-
-    app.get("/users", async (req, res) => {
-      const query = userCollection.find();
-      const result = await query.toArray();
-      res.send(result);
-    });
-
-    // Fetch a user by Firebase uid
-    app.get("/user/:uid", async (req, res) => {
-      const uid = req.params.uid;
-      const query = { uid: uid };
-      const result = await userCollection.findOne(query);
-      res.send(result);
-    });
-
-    app.delete("/user/:id", async (req, res) => {
-      const id = req.params.id;
-      const query = { _id: new ObjectId(id) };
-      const result = await userCollection.deleteOne(query);
-      res.send(result);
-    });
-
-    // Fiscal Year route
-    app.post("/fiscalYears", async (req, res) => {
-      const fiscalYears = req.body;
-      const result = await fiscalyearCollection.insertOne(fiscalYears);
-      res.send(result);
-    });
-
-    app.get("/fiscalYears", async (req, res) => {
-      const query = fiscalyearCollection.find();
-      const result = await query.toArray();
-      res.send(result);
-    });
-
-    // Load Fiscal Year Get By Id
-    app.get("/fiscalYear/:id", async (req, res) => {
-      const id = req.params.id;
-      const query = { _id: new ObjectId(id) };
-      const result = await fiscalyearCollection.findOne(query);
-      res.send(result);
-    });
-
-    app.delete("/fiscalYear/:id", async (req, res) => {
-      const id = req.params.id;
-      const query = { _id: new ObjectId(id) };
-      const result = await fiscalyearCollection.deleteOne(query);
-      res.send(result);
-    });
-
-    app.put("/fiscalYear/:id", async (req, res) => {
-      const fyId = req.params.id;
-      console.log("Update Data Found", fyId);
-      const project = req.body;
-      const filter = { _id: new ObjectId(fyId) };
-      const option = { upsert: true };
-
-      const updatedFiscalYear = {
-        $set: {
-          fiscalYear: project.fiscalYear,
-        },
-      };
-
-      const result = await fiscalyearCollection.updateOne(
-        filter,
-        updatedFiscalYear,
-        option
-      );
-      res.send(result);
     });
 
     // Project route
@@ -874,7 +795,7 @@ async function run() {
 
     app.delete("/project/:id", async (req, res) => {
       const id = req.params.id;
-      console.log("Deletd ID is:=",id);
+      console.log("Deletd ID is:=", id);
       const query = { _id: new ObjectId(id) };
       const result = await projectCollection.deleteOne(query);
       res.send(result);
@@ -882,7 +803,6 @@ async function run() {
 
     app.put("/project/:id", async (req, res) => {
       const pId = req.params.id;
-      // console.log("Update Data Found", pId);
       const project = req.body;
       const filter = { _id: new ObjectId(pId) };
       const option = { upsert: true };
@@ -981,6 +901,54 @@ async function run() {
       }
     });
 
+    // Fiscal Year route
+    app.post("/fiscalYears", async (req, res) => {
+      const fiscalYears = req.body;
+      const result = await fiscalyearCollection.insertOne(fiscalYears);
+      res.send(result);
+    });
+
+    app.get("/fiscalYears", async (req, res) => {
+      const query = fiscalyearCollection.find();
+      const result = await query.toArray();
+      res.send(result);
+    });
+
+    // Load Fiscal Year Get By Id
+    app.get("/fiscalYear/:id", async (req, res) => {
+      const id = req.params.id;
+      const query = { _id: new ObjectId(id) };
+      const result = await fiscalyearCollection.findOne(query);
+      res.send(result);
+    });
+
+    app.delete("/fiscalYear/:id", async (req, res) => {
+      const id = req.params.id;
+      const query = { _id: new ObjectId(id) };
+      const result = await fiscalyearCollection.deleteOne(query);
+      res.send(result);
+    });
+
+    app.put("/fiscalYear/:id", async (req, res) => {
+      const fyId = req.params.id;
+      const project = req.body;
+      const filter = { _id: new ObjectId(fyId) };
+      const option = { upsert: true };
+
+      const updatedFiscalYear = {
+        $set: {
+          fiscalYear: project.fiscalYear,
+        },
+      };
+
+      const result = await fiscalyearCollection.updateOne(
+        filter,
+        updatedFiscalYear,
+        option
+      );
+      res.send(result);
+    });
+
     // Project Type Names route
     app.post("/projectTypes", async (req, res) => {
       const projectType = req.body;
@@ -1011,7 +979,6 @@ async function run() {
 
     app.put("/projectType/:id", async (req, res) => {
       const ptId = req.params.id;
-      // console.log("Update Data Found", ptId);
       const project = req.body;
       const filter = { _id: new ObjectId(ptId) };
       const option = { upsert: true };
@@ -1061,7 +1028,6 @@ async function run() {
 
     app.put("/benefit/:id", async (req, res) => {
       const bId = req.params.id;
-      console.log("Update Data Found", bId);
       const benefit = req.body;
       const filter = { _id: new ObjectId(bId) };
       const option = { upsert: true };
@@ -1080,58 +1046,59 @@ async function run() {
       res.send(result);
     });
 
-    // project route
-    // app.post("/projects", async (req, res) => {
-    //   const projects = req.body;
-    //   const result = await projectCollection.insertOne(projects);
-    //   console.log("Project Info: ", result);
-    //   res.send(result);
-    // });
+    // User route
+    app.post("/users", async (req, res) => {
+      const user = req.body;
+      const result = await userCollection.insertOne(user);
+      // console.log("User Info: ", result);
+      res.send(result);
+    });
 
-    // app.get("/movies", async (req, res) => {
-    //   const query = movieCollection.find();
-    //   const result = await query.toArray();
-    //   res.send(result);
-    // });
+    app.get("/users", async (req, res) => {
+      const query = userCollection.find();
+      const result = await query.toArray();
+      res.send(result);
+    });
 
-    // app.delete("/project/:id", async (req, res) => {
-    //   const id = req.params.id;
-    //   const query = { _id: new ObjectId(id) };
-    //   const result = await projectCollection.deleteOne(query);
-    //   res.send(result);
-    // });
+    // Fetch a user by Firebase uid
+    app.get("/user/:uid", async (req, res) => {
+      const uid = req.params.uid;
+      const query = { uid: uid };
+      const result = await userCollection.findOne(query);
+      res.send(result);
+    });
 
-    // app.get("/project/:id", async (req, res) => {
-    //   const id = req.params.id;
-    //   const query = { _id: new ObjectId(id) };
-    //   const result = await projectCollection.findOne(query);
-    //   res.send(result);
-    // });
+    app.delete("/user/:id", async (req, res) => {
+      const id = req.params.id;
+      const query = { _id: new ObjectId(id) };
+      const result = await userCollection.deleteOne(query);
+      res.send(result);
+    });
 
-    // app.put("/project/:id", async (req, res) => {
-    //   const pId = req.params.id;
-    //   console.log("Update Data Found",pId);
-    //   const project = req.body;
-    //   const filter = { _id: new ObjectId(pId) };
-    //   const option = { upsert: true };
+    app.put("/user/:id", async (req, res) => {
+      const uId = req.params.id;
+      const user = req.body;
+      const filter = { _id: new ObjectId(uId) };
+      const option = { upsert: true };
 
-    //   const updatedProject = {
-    //     $set: {
-    //       projectName: project.projectName,
-    //       projectLiveUrl: project.projectLiveUrl,
-    //       gitHubUrl: project.gitHubUrl,
-    //       description: project.description,
-    //     },
-    //   };
+      const updatedUser = {
+        $set: {
+          displayName: user.displayName,
+          phone: user.phone,
+          photoUrl: user.photoUrl,
+          address: user.address,
+          isAdmin: user.isAdmin,
+          isBlocked: user.isBlocked
+        },
+      };
 
-    //   const result = await projectCollection.updateOne(
-    //     filter,
-    //     updatedProject,
-    //     option
-    //   );
-    //   res.send(result);
-    // });
-
+      const result = await userCollection.updateOne(
+        filter,
+        updatedUser,
+        option
+      );
+      res.send(result);
+    });
 
     // Comment out before vercel hosting.
     await client.db("admin").command({ ping: 1 });
