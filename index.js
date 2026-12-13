@@ -83,6 +83,7 @@ async function run() {
   try {
     // Connect the client to the server	(optional starting in v4.7)
 
+    // Comment out before vercel hosting.
     await client.connect();
 
     // Send a ping to confirm a successful connection
@@ -116,7 +117,7 @@ async function run() {
 
     // Upload Excel with Benefit ID and Name
     app.post(
-      "/upload-excel",
+      "/upload-beneficiary-excel",
       upload.single("excelFile"),
       async (req, res) => {
         try {
@@ -482,7 +483,7 @@ async function run() {
       }
     });
 
-    // BeneficiariesCollection route
+    // Beneficiaries Collection route
     app.post("/beneficiaries", async (req, res) => {
       const project = req.body;
       const result = await beneficiariesCollection.insertOne(project);
@@ -546,6 +547,128 @@ async function run() {
       res.send(result);
     });
 
+    // Download All Beneficiaries as Excel
+    app.get("/download-beneficiaries-excel", async (req, res) => {
+      try {
+        const { fiscalYearId } = req.query;
+
+        // 1. MongoDB Query
+        const query = {};
+
+        if (fiscalYearId && fiscalYearId !== "all") {
+          if (!ObjectId.isValid(fiscalYearId)) {
+            return res.status(400).json({
+              success: false,
+              message: "Invalid fiscalYearId",
+            });
+          }
+
+          // আপনার Database-এ fiscalYearId String হলে এটি ব্যবহার করুন
+          // query.fiscalYearId = fiscalYearId;
+
+          // যদি fiscalYearId MongoDB ObjectId হিসেবে সংরক্ষিত থাকে,
+          // তাহলে উপরের লাইন পরিবর্তন করে লিখুন:
+          query.fiscalYearId = new ObjectId(fiscalYearId);
+        }
+
+        // 2. Fetch All Beneficiaries
+        const beneficiaries = await beneficiariesCollection
+          .find(query)
+          .sort({ createdAt: -1 })
+          .toArray();
+
+        if (beneficiaries.length === 0) {
+          return res.status(404).json({
+            success: false,
+            message: "No beneficiaries found",
+          });
+        }
+
+        // 3. Convert Data to Excel
+        const excelData = beneficiaries.map((item, index) => ({
+          "ক্রমিক নং": index + 1,
+          "অর্থবছর": item.fiscalYear || "",
+          "ভাতার নাম": item.benefitsName || "",
+          "উপকারভোগীর নাম": item.beneficiaryName || "",
+          "পিতার নাম": item.fatherName || "",
+          "মাতার নাম": item.motherName || "",
+          "লিঙ্গ": item.gender || "",
+          "স্বামী/স্ত্রীর নাম": item.spouse || "",
+          "হোল্ডিং নং": String(item.holdingNo || ""),
+          "ওয়ার্ড": String(item.ward || ""),
+          "গ্রাম": item.village || "",
+          "জাতীয় পরিচয়পত্র": String(item.identificationNumber || ""),
+          "জন্ম তারিখ": item.dob || "",
+          "মোবাইল নম্বর": String(item.mobileNo || ""),
+        }));
+
+        // 4. Create Worksheet
+        const worksheet = XLSX.utils.json_to_sheet(excelData);
+
+        // 5. Set Column Width
+        worksheet["!cols"] = [
+          { wch: 10 },
+          { wch: 18 },
+          { wch: 22 },
+          { wch: 25 },
+          { wch: 25 },
+          { wch: 25 },
+          { wch: 12 },
+          { wch: 25 },
+          { wch: 15 },
+          { wch: 10 },
+          { wch: 20 },
+          { wch: 25 },
+          { wch: 18 },
+          { wch: 18 },
+        ];
+
+        // 6. Set Header Style
+        // Note: Basic SheetJS community edition does not support cell styling.
+        const workbook = XLSX.utils.book_new();
+
+        XLSX.utils.book_append_sheet(
+          workbook,
+          worksheet,
+          "Beneficiaries"
+        );
+
+        // 7. Generate Excel Buffer
+        const excelBuffer = XLSX.write(workbook, {
+          type: "buffer",
+          bookType: "xlsx",
+        });
+
+        // 8. Dynamic File Name
+        const fileName = "beneficiaries.xlsx";
+
+        // 9. Download Headers
+        res.setHeader(
+          "Content-Type",
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        );
+
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename="${fileName}"`
+        );
+
+        res.setHeader("Content-Length", excelBuffer.length);
+
+        return res.status(200).send(excelBuffer);
+
+      } catch (error) {
+        console.error("Excel Download Error:", error);
+
+        return res.status(500).json({
+          success: false,
+          message: "Excel file download failed",
+          error: error.message,
+        });
+      }
+    });
+
+    //Projects route
     // Upload Excel with Project Type ID and Name
     app.post(
       "/upload-projects-excel",
@@ -897,6 +1020,124 @@ async function run() {
         res.status(500).json({
           success: false,
           message: error.message
+        });
+      }
+    });
+
+    // Download All Projects as Excel
+    app.get("/download-projects-excel", async (req, res) => {
+      try {
+        const { fiscalYearId } = req.query;
+
+        // 1. MongoDB Query
+        const query = {};
+
+        if (fiscalYearId && fiscalYearId !== "all") {
+          if (!ObjectId.isValid(fiscalYearId)) {
+            return res.status(400).json({
+              success: false,
+              message: "Invalid fiscalYearId",
+            });
+          }
+
+          // আপনার Database-এ fiscalYearId String হলে এটি ব্যবহার করুন
+          // query.fiscalYearId = fiscalYearId;
+
+          // যদি fiscalYearId MongoDB ObjectId হিসেবে সংরক্ষিত থাকে,
+          // তাহলে উপরের লাইন পরিবর্তন করে লিখুন:
+          query.fiscalYearId = new ObjectId(fiscalYearId);
+        }
+
+        // 2. Fetch All projects data
+        const projects = await projectCollection
+          .find(query)
+          .sort({ createdAt: -1 })
+          .toArray();
+
+        if (projects.length === 0) {
+          return res.status(404).json({
+            success: false,
+            message: "No project data found",
+          });
+        }
+
+        // 3. Convert Data to Excel
+        const excelData = projects.map((item, index) => ({
+          "ক্রমিক নং": index + 1,
+          "অর্থবছর": item.fiscalYear || "",
+          "প্রকল্পের নাম": item.projectsName || "",
+          "প্রকল্পের বিস্তারিত": item.projectsDetails || "",
+          "প্রকল্পের বরাদ্দ": item.projectBudget || "",
+          "প্রকল্প বাস্তবায়নের মাধ্যম/ ঠিকাদার/সভাপতি": item.projectImplementingPerson || "",
+          "উপকারভৌগীর সংখ্যা": item.numberOfBeneficiaries || "",
+          "প্রকল্পের অবস্থান": item.projectLocation || "",
+          "ওয়ার্ড নং": item.ward || "",
+          "গ্রাম": item.village || "",
+          "তহবিলের উৎস্য": item.projectTypes || "",
+          "ম্যাপে লোকেশন": item.locationInMap || "",
+        }));
+
+        // 4. Create Worksheet
+        const worksheet = XLSX.utils.json_to_sheet(excelData);
+
+        // 5. Set Column Width
+        worksheet["!cols"] = [
+          { wch: 10 },
+          { wch: 18 },
+          { wch: 22 },
+          { wch: 25 },
+          { wch: 25 },
+          { wch: 25 },
+          { wch: 18 },
+          { wch: 25 },
+          { wch: 15 },
+          { wch: 18 },
+          { wch: 20 },
+          { wch: 25 },
+        ];
+
+        // 6. Set Header Style
+        // Note: Basic SheetJS community edition does not support cell styling.
+        const workbook = XLSX.utils.book_new();
+
+        XLSX.utils.book_append_sheet(
+          workbook,
+          worksheet,
+          "Projects"
+          // "Beneficiaries"
+        );
+
+        // 7. Generate Excel Buffer
+        const excelBuffer = XLSX.write(workbook, {
+          type: "buffer",
+          bookType: "xlsx",
+        });
+
+        // 8. Dynamic File Name
+        const fileName = "projects.xlsx";
+
+        // 9. Download Headers
+        res.setHeader(
+          "Content-Type",
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        );
+
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename="${fileName}"`
+        );
+
+        res.setHeader("Content-Length", excelBuffer.length);
+
+        return res.status(200).send(excelBuffer);
+
+      } catch (error) {
+        console.error("Excel Download Error:", error);
+
+        return res.status(500).json({
+          success: false,
+          message: "Excel file download failed",
+          error: error.message,
         });
       }
     });
