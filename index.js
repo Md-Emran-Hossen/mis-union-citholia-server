@@ -93,6 +93,11 @@ async function run() {
     const beneficiariesCollection = client.db("db_mis_union_citholia").collection("beneficiaries");
     const fiscalyearCollection = client.db("db_mis_union_citholia").collection("fiscalyears");
     const projecttypeCollection = client.db("db_mis_union_citholia").collection("projecttypes");
+    const yearsCollection = client.db("db_mis_union_citholia").collection("years");
+    const monthsCollection = client.db("db_mis_union_citholia").collection("months");
+    const monthlyIncomeCollection = client.db("db_mis_union_citholia").collection("monthlyIncome");
+    const monthlyExpenseCollection = client.db("db_mis_union_citholia").collection("monthlyExpense");
+    const cashbookCollection = client.db("db_mis_union_citholia").collection("cashbook");
 
     // const movieCollection = client.db("sample_mflix").collection("movies");
 
@@ -1287,6 +1292,1451 @@ async function run() {
       res.send(result);
     });
 
+    // Year route
+    app.post("/years", async (req, res) => {
+      const years = req.body;
+      const result = await yearsCollection.insertOne(years);
+      res.send(result);
+    });
+
+    app.get("/years", async (req, res) => {
+      const query = yearsCollection.find();
+      const result = await query.toArray();
+      res.send(result);
+    });
+
+    // Load Year Get By Id
+    app.get("/year/:id", async (req, res) => {
+      const id = req.params.id;
+      const query = { _id: new ObjectId(id) };
+      const result = await yearsCollection.findOne(query);
+      res.send(result);
+    });
+
+    app.delete("/year/:id", async (req, res) => {
+      const id = req.params.id;
+      const query = { _id: new ObjectId(id) };
+      const result = await yearsCollection.deleteOne(query);
+      res.send(result);
+    });
+
+    app.put("/year/:id", async (req, res) => {
+      const yId = req.params.id;
+      const year = req.body;
+      const filter = { _id: new ObjectId(yId) };
+      const option = { upsert: true };
+
+      const updatedYear = {
+        $set: {
+          year: year.year,
+        },
+      };
+
+      const result = await yearsCollection.updateOne(
+        filter,
+        updatedYear,
+        option
+      );
+      res.send(result);
+    });
+
+    // Month route
+    app.post("/months", async (req, res) => {
+      const month = req.body;
+      const result = await monthsCollection.insertOne(month);
+      res.send(result);
+    });
+
+    app.get("/months", async (req, res) => {
+      const query = monthsCollection.find();
+      const result = await query.toArray();
+      res.send(result);
+    });
+
+    // Load month Get By Id
+    app.get("/month/:id", async (req, res) => {
+      const id = req.params.id;
+      const query = { _id: new ObjectId(id) };
+      const result = await monthsCollection.findOne(query);
+      res.send(result);
+    });
+
+    app.delete("/month/:id", async (req, res) => {
+      const id = req.params.id;
+      const query = { _id: new ObjectId(id) };
+      const result = await monthsCollection.deleteOne(query);
+      res.send(result);
+    });
+
+    app.put("/month/:id", async (req, res) => {
+      const mId = req.params.id;
+      const month = req.body;
+      const filter = { _id: new ObjectId(mId) };
+      const option = { upsert: true };
+
+      const updatedMonth = {
+        $set: {
+          monthName: month.monthName,
+        },
+      };
+
+      const result = await monthsCollection.updateOne(
+        filter,
+        updatedMonth,
+        option
+      );
+      res.send(result);
+    });
+
+    // Income route
+    app.post(
+      "/upload-monthly-income-excel",
+      upload.single("excelFile"),
+      async (req, res) => {
+        try {
+          const { yearId, monthId } = req.body;
+
+          if (!yearId || !ObjectId.isValid(yearId)) {
+            return res.status(400).send({
+              success: false,
+              message: "Invalid Year ID"
+            });
+          }
+
+          if (!monthId || !ObjectId.isValid(monthId)) {
+            return res.status(400).send({
+              success: false,
+              message: "Invalid Month ID"
+            });
+          }
+
+          if (!req.file) {
+            return res.status(400).send({
+              success: false,
+              message: "Please select an Excel file"
+            });
+          }
+
+          // Find Selected Year
+          const year = await yearsCollection.findOne({
+            _id: new ObjectId(yearId)
+          });
+
+          if (!yearId) {
+            return res.status(404).send({
+              success: false,
+              message: "Year not found"
+            });
+          }
+
+          // Find Selected Month
+          const month = await monthsCollection.findOne({
+            _id: new ObjectId(monthId)
+          });
+
+          if (!month) {
+            return res.status(404).send({
+              success: false,
+              message: "Month not found"
+            });
+          }
+
+          // Read Excel File
+          const workbook = XLSX.read(req.file.buffer, {
+            type: "buffer"
+          });
+
+          const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+
+          const rows = XLSX.utils.sheet_to_json(worksheet, {
+            defval: "",
+            // raw: false
+            blankrows: false
+          });
+
+          if (rows.length === 0) {
+            return res.status(400).send({
+              success: false,
+              message: "Excel file is empty"
+            });
+          }
+
+          // Remove Empty Columns
+          const filteredData = rows.map((item) => {
+            return Object.fromEntries(
+              Object.entries(item).filter(([key]) => {
+                return !key.startsWith("__EMPTY");
+              })
+            );
+          });
+
+          // Add Month and Year to Every Row
+          const documents = filteredData.map((row) => ({
+            ...row,
+            yearId: year._id,
+            year: year.year,
+            monthId: month._id,
+            monthName: month.monthName,
+            createdAt: new Date()
+          }));
+
+          // Insert MongoDB
+          const result = await monthlyIncomeCollection
+            .insertMany(documents);
+
+          res.status(201).send({
+            success: true,
+            message: "Monthly income uploaded successfully",
+            insertedCount: result.insertedCount
+          });
+
+        } catch (error) {
+          console.error(error);
+
+          res.status(500).send({
+            success: false,
+            message: error.message
+          });
+        }
+      }
+    );
+
+    app.get("/filter-monthly-income-data", async (req, res) => {
+      try {
+        const {
+          page = 1,
+          limit = 10,
+          yearId,
+          monthId,
+          taxCollectorId,
+          receiptNo,
+        } = req.query;
+
+        const currentPage = Math.max(
+          1,
+          parseInt(page, 10) || 1
+        );
+
+        const pageLimit = Math.min(
+          100,
+          Math.max(1, parseInt(limit, 10) || 10)
+        );
+
+        const skip = (currentPage - 1) * pageLimit;
+
+        const query = {};
+
+        // Year Filter
+        if (yearId) {
+          if (!ObjectId.isValid(yearId)) {
+            return res.status(400).send({
+              message: "Invalid Year ID",
+            });
+          }
+          query.yearId = new ObjectId(
+            yearId
+          );
+        }
+
+        // Month Filter
+        if (monthId) {
+          if (!ObjectId.isValid(monthId)) {
+            return res.status(400).send({
+              message: "Invalid Month ID",
+            });
+          }
+          query.monthId = new ObjectId(
+            monthId
+          );
+        }
+
+        // Tax Collector Filter
+        if (taxCollectorId && taxCollectorId.trim() !== "") {
+          const collectorNumber = Number(taxCollectorId);
+
+          if (!Number.isFinite(collectorNumber)) {
+            return res.status(400).send({
+              success: false,
+              message: "Invalid Tax Collector ID",
+            });
+          }
+          query.taxCollectorId = collectorNumber;
+        }
+
+        // Receipt Number Filter (Number)
+        if (receiptNo && receiptNo.trim() !== "") {
+          const receiptNumber = Number(receiptNo);
+
+          if (!Number.isFinite(receiptNumber)) {
+            return res.status(400).send({
+              success: false,
+              message: "Invalid Receipt Number",
+            });
+          }
+          query.receiptNo = receiptNumber;
+        }
+
+        const totalEntries =
+          await monthlyIncomeCollection.countDocuments(
+            query
+          );
+
+        const incomes =
+          await monthlyIncomeCollection
+            .find(query)
+            .sort({ _id: -1 })
+            .skip(skip)
+            .limit(pageLimit)
+            .toArray();
+
+        const totalPages = Math.ceil(
+          totalEntries / pageLimit
+        );
+
+        res.send({
+          incomes,
+          totalEntries,
+          totalPages,
+          currentPage,
+        });
+      } catch (error) {
+        console.error(error);
+
+        res.status(500).send({
+          message: "Failed to load income data",
+        });
+      }
+    });
+
+    // Download all monthly income as Excel
+    app.get("/download-monthly-income-excel", async (req, res) => {
+      try {
+
+        const { yearId, monthId } = req.query;
+
+        const query = {};
+
+        // Filter by Year ID
+        if (yearId && yearId !== "all") {
+          if (!ObjectId.isValid(yearId)) {
+            return res.status(400).json({
+              success: false,
+              message: "Invalid Year Id",
+            });
+          }
+          query.yearId = new ObjectId(yearId);
+        }
+
+        // Filter by Month ID
+        if (monthId && monthId !== "all") {
+          if (!ObjectId.isValid(monthId)) {
+            return res.status(400).json({
+              success: false,
+              message: "Invalid Month Id",
+            });
+          }
+          query.monthId = new ObjectId(monthId);
+        }
+
+        // 2. Fetch All incomes
+        const incomes = await monthlyIncomeCollection
+          .find(query)
+          .sort({ createdAt: -1 })
+          .toArray();
+
+        if (incomes.length === 0) {
+          return res.status(404).json({
+            success: false,
+            message: "No Income found",
+          });
+        }
+
+        // 3. Convert Data to Excel
+        const excelData = incomes.map((item, index) => ({
+          "ক্রমিক নং": index + 1,
+          "বছর": item.year || "",
+          "মাস": item.monthName || "",
+          "প্রাপ্তির তারিখ": item.receiveDate || "",
+          "আদায়কারীর আইডি": item.taxCollectorId || "",
+          "যাহার নিকট হইতে গৃহীত": String(item.incomeFromWhom || ""),
+          "প্রাপ্তি রশিদ বইয়ের রশিদ নং": item.receiptNo || "",
+          "গৃহীত অর্থ (টাকা)": item.receivedAmount || "",
+          "হিসাবের খাত": String(item.sourceOfIncome || ""),
+        }));
+
+        // 4. Create Worksheet
+        const worksheet = XLSX.utils.json_to_sheet(excelData);
+
+        // 5. Set Column Width
+        worksheet["!cols"] = [
+          { wch: 10 },
+          { wch: 18 },
+          { wch: 16 },
+          { wch: 10 },
+          { wch: 15 },
+          { wch: 25 },
+          { wch: 12 },
+          { wch: 15 },
+          { wch: 25 },
+        ];
+
+        // 6. Set Header Style
+        // Note: Basic SheetJS community edition does not support cell styling.
+        const workbook = XLSX.utils.book_new();
+
+        XLSX.utils.book_append_sheet(
+          workbook,
+          worksheet,
+          "Incomes"
+        );
+
+        // 7. Generate Excel Buffer
+        const excelBuffer = XLSX.write(workbook, {
+          type: "buffer",
+          bookType: "xlsx",
+        });
+
+        // 8. Dynamic File Name
+        const fileName = "income.xlsx";
+
+        // 9. Download Headers
+        res.setHeader(
+          "Content-Type",
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        );
+
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename="${fileName}"`
+        );
+
+        res.setHeader("Content-Length", excelBuffer.length);
+
+        return res.status(200).send(excelBuffer);
+
+      } catch (error) {
+        console.error("Excel Download Error:", error);
+
+        return res.status(500).json({
+          success: false,
+          message: "Excel file download failed",
+          error: error.message,
+        });
+      }
+    });
+
+    //  app.get("/incomes", async (req, res) => {
+    //   const query = monthlyIncomeCollection.find();
+    //   const result = await query.toArray();
+    //   res.send(result);
+    // });
+
+    // Load monthly income Get By Id
+    app.get("/income/:id", async (req, res) => {
+      const id = req.params.id;
+      const query = { _id: new ObjectId(id) };
+      const result = await monthlyIncomeCollection.findOne(query);
+      res.send(result);
+    });
+
+    app.delete("/income/:id", async (req, res) => {
+      const id = req.params.id;
+      const query = { _id: new ObjectId(id) };
+      const result = await monthlyIncomeCollection.deleteOne(query);
+      res.send(result);
+    });
+
+    app.put("/income/:id", async (req, res) => {
+      const iId = req.params.id;
+      const income = req.body;
+      const filter = { _id: new ObjectId(iId) };
+      const option = { upsert: true };
+
+      const updatedIncome = {
+        $set: {
+          receiveDate: income.receiveDate,
+          taxCollectorId: income.taxCollectorId,
+          incomeFromWhom: income.incomeFromWhom,
+          receiptNo: income.receiptNo,
+          receivedAmount: income.receivedAmount,
+          sourceOfIncome: income.sourceOfIncome,
+        },
+      };
+
+      const result = await monthlyIncomeCollection.updateOne(
+        filter,
+        updatedIncome,
+        option
+      );
+      res.send(result);
+    });
+
+    // Expense route
+    app.post(
+      "/upload-monthly-expense-excel",
+      upload.single("excelFile"),
+      async (req, res) => {
+        try {
+          const { yearId, monthId } = req.body;
+
+          if (!yearId || !ObjectId.isValid(yearId)) {
+            return res.status(400).send({
+              success: false,
+              message: "Invalid Year ID"
+            });
+          }
+
+          if (!monthId || !ObjectId.isValid(monthId)) {
+            return res.status(400).send({
+              success: false,
+              message: "Invalid Month ID"
+            });
+          }
+
+          if (!req.file) {
+            return res.status(400).send({
+              success: false,
+              message: "Please select an Excel file"
+            });
+          }
+
+          // Find Selected Year
+          const year = await yearsCollection.findOne({
+            _id: new ObjectId(yearId)
+          });
+
+          if (!yearId) {
+            return res.status(404).send({
+              success: false,
+              message: "Year not found"
+            });
+          }
+
+          // Find Selected Month
+          const month = await monthsCollection.findOne({
+            _id: new ObjectId(monthId)
+          });
+
+          if (!month) {
+            return res.status(404).send({
+              success: false,
+              message: "Month not found"
+            });
+          }
+
+          // Read Excel File
+          const workbook = XLSX.read(req.file.buffer, {
+            type: "buffer"
+          });
+
+          const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+
+          const rows = XLSX.utils.sheet_to_json(worksheet, {
+            defval: "",
+            // raw: false
+            blankrows: false
+          });
+
+          if (rows.length === 0) {
+            return res.status(400).send({
+              success: false,
+              message: "Excel file is empty"
+            });
+          }
+
+          // Remove Empty Columns
+          const filteredData = rows.map((item) => {
+            return Object.fromEntries(
+              Object.entries(item).filter(([key]) => {
+                return !key.startsWith("__EMPTY");
+              })
+            );
+          });
+
+          // Add Month and Year to Every Row
+          const documents = filteredData.map((row) => ({
+            ...row,
+            yearId: year._id,
+            year: year.year,
+            monthId: month._id,
+            monthName: month.monthName,
+            createdAt: new Date()
+          }));
+
+          // Insert MongoDB
+          const result = await monthlyExpenseCollection
+            .insertMany(documents);
+
+          res.status(201).send({
+            success: true,
+            message: "Monthly income uploaded successfully",
+            insertedCount: result.insertedCount
+          });
+
+        } catch (error) {
+          console.error(error);
+
+          res.status(500).send({
+            success: false,
+            message: error.message
+          });
+        }
+      }
+    );
+
+    app.get("/filter-monthly-expense-data", async (req, res) => {
+      try {
+        const {
+          page = 1,
+          limit = 10,
+          yearId,
+          monthId,
+          voucherNo,
+          chequeNo,
+        } = req.query;
+
+        const currentPage = Math.max(
+          1,
+          parseInt(page, 10) || 1
+        );
+
+        const pageLimit = Math.min(
+          100,
+          Math.max(1, parseInt(limit, 10) || 10)
+        );
+
+        const skip = (currentPage - 1) * pageLimit;
+
+        const query = {};
+
+        // Year Filter
+        if (yearId) {
+          if (!ObjectId.isValid(yearId)) {
+            return res.status(400).send({
+              message: "Invalid Year ID",
+            });
+          }
+          query.yearId = new ObjectId(
+            yearId
+          );
+        }
+
+        // Month Filter
+        if (monthId) {
+          if (!ObjectId.isValid(monthId)) {
+            return res.status(400).send({
+              message: "Invalid Month ID",
+            });
+          }
+          query.monthId = new ObjectId(
+            monthId
+          );
+        }
+
+        // Voucher No Filter
+        if (voucherNo && voucherNo.trim() !== "") {
+          const voucherNumber = Number(voucherNo);
+
+          if (!Number.isFinite(voucherNumber)) {
+            return res.status(400).send({
+              success: false,
+              message: "Invalid Voucher Number",
+            });
+          }
+          query.voucherNo = voucherNumber;
+        }
+
+        // Cheque Number Filter (String)
+        if (chequeNo && chequeNo.trim() !== "") {
+          query.chequeNo = {
+            $regex: chequeNo.trim(),
+            $options: "i",
+          };
+        }
+
+        const totalEntries =
+          await monthlyExpenseCollection.countDocuments(
+            query
+          );
+
+        const expenses =
+          await monthlyExpenseCollection
+            .find(query)
+            .sort({ _id: -1 })
+            .skip(skip)
+            .limit(pageLimit)
+            .toArray();
+
+        const totalPages = Math.ceil(
+          totalEntries / pageLimit
+        );
+
+        res.send({
+          expenses,
+          totalEntries,
+          totalPages,
+          currentPage,
+        });
+      } catch (error) {
+        console.error(error);
+
+        res.status(500).send({
+          message: "Failed to load expense data",
+        });
+      }
+    });
+
+    // Load expense income Get By Id
+    app.get("/expense/:id", async (req, res) => {
+      const id = req.params.id;
+      const query = { _id: new ObjectId(id) };
+      const result = await monthlyExpenseCollection.findOne(query);
+      res.send(result);
+    });
+
+    app.delete("/expense/:id", async (req, res) => {
+      const id = req.params.id;
+      const query = { _id: new ObjectId(id) };
+      const result = await monthlyExpenseCollection.deleteOne(query);
+      res.send(result);
+    });
+
+    app.put("/expense/:id", async (req, res) => {
+      const eId = req.params.id;
+      const expense = req.body;
+      const filter = { _id: new ObjectId(eId) };
+      const option = { upsert: true };
+
+      const updatedExpense = {
+        $set: {
+          dateOfPayment: expense.dateOfPayment,
+          receivingPerson: expense.receivingPerson,
+          voucherNo: expense.voucherNo,
+          paymentAmount: expense.paymentAmount,
+          detailsOfExpense: expense.detailsOfExpense,
+          chequeNo: expense.chequeNo,
+          chequeAmount: expense.chequeAmount,
+        },
+      };
+
+      const result = await monthlyExpenseCollection.updateOne(
+        filter,
+        updatedExpense,
+        option
+      );
+      res.send(result);
+    });
+
+    // Download all monthly expense as Excel
+    app.get("/download-monthly-expense-excel", async (req, res) => {
+      try {
+
+        const { yearId, monthId } = req.query;
+
+        const query = {};
+
+        // Filter by Year ID
+        if (yearId && yearId !== "all") {
+          if (!ObjectId.isValid(yearId)) {
+            return res.status(400).json({
+              success: false,
+              message: "Invalid Year Id",
+            });
+          }
+          query.yearId = new ObjectId(yearId);
+        }
+
+        // Filter by Month ID
+        if (monthId && monthId !== "all") {
+          if (!ObjectId.isValid(monthId)) {
+            return res.status(400).json({
+              success: false,
+              message: "Invalid Month Id",
+            });
+          }
+          query.monthId = new ObjectId(monthId);
+        }
+
+        // 2. Fetch All expense
+        const expenses = await monthlyExpenseCollection
+          .find(query)
+          .sort({ createdAt: -1 })
+          .toArray();
+
+        if (expenses.length === 0) {
+          return res.status(404).json({
+            success: false,
+            message: "No Expense found",
+          });
+        }
+
+        // 3. Convert Data to Excel
+        const excelData = expenses.map((item, index) => ({
+          "ক্রমিক নং": index + 1,
+          "বছর": item.year || "",
+          "মাস": item.monthName || "",
+          "প্রদানের তারিখ": item.dateOfPayment || "",
+          "যাহাকে প্রদত্ত": String(item.receivingPerson || ""),
+          "ভাউচার নং": item.voucherNo || "",
+          "প্রতি ভাউচারে অর্থের পরিমাণ (টাকা)": item.paymentAmount || "",
+          "প্রদানের বিবরণ (খাত ভিত্তিক)": String(item.detailsOfExpense || ""),
+          "চেক নং": String(item.chequeNo || ""),
+          "ব্যাংক হইতে উত্তোলনকৃত মোট অর্থের পরিমাণ": item.chequeAmount || "",
+        }));
+
+        // 4. Create Worksheet
+        const worksheet = XLSX.utils.json_to_sheet(excelData);
+
+        // 5. Set Column Width
+        worksheet["!cols"] = [
+          { wch: 10 },
+          { wch: 10 },
+          { wch: 16 },
+          { wch: 10 },
+          { wch: 25 },
+          { wch: 15 },
+          { wch: 15 },
+          { wch: 25 },
+          { wch: 15 },
+          { wch: 15 },
+        ];
+
+        // 6. Set Header Style
+        // Note: Basic SheetJS community edition does not support cell styling.
+        const workbook = XLSX.utils.book_new();
+
+        XLSX.utils.book_append_sheet(
+          workbook,
+          worksheet,
+          "Monthly Expenses"
+        );
+
+        // 7. Generate Excel Buffer
+        const excelBuffer = XLSX.write(workbook, {
+          type: "buffer",
+          bookType: "xlsx",
+        });
+
+        // 8. Dynamic File Name
+        const fileName = "expense.xlsx"; // name must be similiar in front-end and back-end
+
+        // 9. Download Headers
+        res.setHeader(
+          "Content-Type",
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        );
+
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename="${fileName}"`
+        );
+
+        res.setHeader("Content-Length", excelBuffer.length);
+
+        return res.status(200).send(excelBuffer);
+
+      } catch (error) {
+        console.error("Excel Download Error:", error);
+
+        return res.status(500).json({
+          success: false,
+          message: "Excel file download failed",
+          error: error.message,
+        });
+      }
+    });
+
+    // Cash Book Route
+    app.post(
+      "/upload-monthly-cashbook-excel",
+      upload.single("excelFile"),
+      async (req, res) => {
+        try {
+          const { yearId, monthId } = req.body;
+
+          if (!yearId || !ObjectId.isValid(yearId)) {
+            return res.status(400).send({
+              success: false,
+              message: "Invalid Year ID"
+            });
+          }
+
+          if (!monthId || !ObjectId.isValid(monthId)) {
+            return res.status(400).send({
+              success: false,
+              message: "Invalid Month ID"
+            });
+          }
+
+          if (!req.file) {
+            return res.status(400).send({
+              success: false,
+              message: "Please select an Excel file"
+            });
+          }
+
+          // Find Selected Year
+          const year = await yearsCollection.findOne({
+            _id: new ObjectId(yearId)
+          });
+
+          if (!yearId) {
+            return res.status(404).send({
+              success: false,
+              message: "Year not found"
+            });
+          }
+
+          // Find Selected Month
+          const month = await monthsCollection.findOne({
+            _id: new ObjectId(monthId)
+          });
+
+          if (!month) {
+            return res.status(404).send({
+              success: false,
+              message: "Month not found"
+            });
+          }
+
+          // Read Excel File
+          const workbook = XLSX.read(req.file.buffer, {
+            type: "buffer"
+          });
+
+          const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+
+          const rows = XLSX.utils.sheet_to_json(worksheet, {
+            defval: "",
+            // raw: false
+            blankrows: false
+          });
+
+          if (rows.length === 0) {
+            return res.status(400).send({
+              success: false,
+              message: "Excel file is empty"
+            });
+          }
+
+          // Remove Empty Columns
+          const filteredData = rows.map((item) => {
+            return Object.fromEntries(
+              Object.entries(item).filter(([key]) => {
+                return !key.startsWith("__EMPTY");
+              })
+            );
+          });
+
+          // Add Month and Year to Every Row
+          const documents = filteredData.map((row) => ({
+            ...row,
+            yearId: year._id,
+            year: year.year,
+            monthId: month._id,
+            monthName: month.monthName,
+            createdAt: new Date()
+          }));
+
+          // Insert MongoDB
+          const result = await cashbookCollection
+            .insertMany(documents);
+
+          res.status(201).send({
+            success: true,
+            message: "Monthly cashbook data uploaded successfully",
+            insertedCount: result.insertedCount
+          });
+
+        } catch (error) {
+          console.error(error);
+
+          res.status(500).send({
+            success: false,
+            message: error.message
+          });
+        }
+      }
+    );
+
+    app.get("/filter-monthly-cashbook-data", async (req, res) => {
+      try {
+        const {
+          page = 1,
+          limit = 10,
+          yearId,
+          monthId,
+          taxCollectorId,
+          taxReceiptNo,
+          paymentVoucherNo,
+          chequeNo,
+        } = req.query;
+
+        const currentPage = Math.max(
+          1,
+          parseInt(page, 10) || 1
+        );
+
+        const pageLimit = Math.min(
+          100,
+          Math.max(1, parseInt(limit, 10) || 10)
+        );
+
+        const skip = (currentPage - 1) * pageLimit;
+
+        const query = {};
+
+        // Year Filter
+        if (yearId) {
+          if (!ObjectId.isValid(yearId)) {
+            return res.status(400).send({
+              message: "Invalid Year ID",
+            });
+          }
+          query.yearId = new ObjectId(
+            yearId
+          );
+        }
+
+        // Month Filter
+        if (monthId) {
+          if (!ObjectId.isValid(monthId)) {
+            return res.status(400).send({
+              message: "Invalid Month ID",
+            });
+          }
+          query.monthId = new ObjectId(
+            monthId
+          );
+        }
+
+        // Tax Collector Filter
+        // if (taxCollectorId && taxCollectorId.trim() !== "") {
+        //   const collectorNumber = Number(taxCollectorId);
+
+        //   if (!Number.isFinite(collectorNumber)) {
+        //     return res.status(400).send({
+        //       success: false,
+        //       message: "Invalid Tax Collector ID",
+        //     });
+        //   }
+        //   query.taxCollectorId = collectorNumber;
+        // }
+
+        if (taxCollectorId && taxCollectorId.trim() !== "") {
+          query.taxCollectorId = {
+            $regex: taxCollectorId.trim(),
+            $options: "i",
+          };
+        }
+
+        // Receipt Number Filter (Number)
+        if (taxReceiptNo && taxReceiptNo.trim() !== "") {
+          query.taxReceiptNo = {
+            $regex: taxReceiptNo.trim(),
+            $options: "i",
+          };
+        }
+
+        // Voucher filter
+        if (paymentVoucherNo && paymentVoucherNo.trim() !== "") {
+          query.paymentVoucherNo = {
+            $regex: paymentVoucherNo.trim(),
+            $options: "i",
+          };
+        }
+
+        // Cheque Number Filter (String)
+        if (chequeNo && chequeNo.trim() !== "") {
+          query.chequeNo = {
+            $regex: chequeNo.trim(),
+            $options: "i",
+          };
+        }
+
+        const totalEntries =
+          await cashbookCollection.countDocuments(
+            query
+          );
+
+        const cashbookentries =
+          await cashbookCollection
+            .find(query)
+            .sort({ _id: -1 })
+            .skip(skip)
+            .limit(pageLimit)
+            .toArray();
+
+        const totalPages = Math.ceil(
+          totalEntries / pageLimit
+        );
+
+        res.send({
+          cashbookentries,
+          totalEntries,
+          totalPages,
+          currentPage,
+        });
+      } catch (error) {
+        console.error(error);
+
+        res.status(500).send({
+          message: "Failed to load Cash Book data",
+        });
+      }
+    });
+
+    // Download all monthly income as Excel
+    app.get("/download-monthly-cashbook-excel", async (req, res) => {
+      try {
+
+        const { yearId, monthId } = req.query;
+
+        const query = {};
+
+        // Filter by Year ID
+        if (yearId && yearId !== "all") {
+          if (!ObjectId.isValid(yearId)) {
+            return res.status(400).json({
+              success: false,
+              message: "Invalid Year Id",
+            });
+          }
+          query.yearId = new ObjectId(yearId);
+        }
+
+        // Filter by Month ID
+        if (monthId && monthId !== "all") {
+          if (!ObjectId.isValid(monthId)) {
+            return res.status(400).json({
+              success: false,
+              message: "Invalid Month Id",
+            });
+          }
+          query.monthId = new ObjectId(monthId);
+        }
+
+        // 2. Fetch All Cash Book Entries
+        const cashbookentries = await cashbookCollection
+          .find(query)
+          .sort({ createdAt: -1 })
+          .toArray();
+
+        if (cashbookentries.length === 0) {
+          return res.status(404).json({
+            success: false,
+            message: "No Entry found",
+          });
+        }
+        // 3. Convert Data to Excel
+        const excelData = cashbookentries.map((item, index) => ({
+          "ক্রমিক নং": index + 1,
+          "বছর": item.year || "",
+          "মাস": item.monthName || "",
+          "প্রাপ্তির তারিখ": String(item.taxReceiveDate || ""),
+          "আদায়কারীর আইডি": String(item.taxCollectorId || ""),
+          "যাহার নিকট হইতে গৃহীত": String(item.taxCollectorName || ""),
+          "প্রাপ্তি রশিদ বইয়ের রশিদ নং": item.taxReceiptNo || "",
+          "গৃহীত অর্থ (টাকা)": item.receivedTaxAmount || "",
+          "হিসাবের খাত": String(item.sourceOfTax || ""),
+          "প্রদানের তারিখ": String(item.billPaymentDate || ""),
+          "যাহাকে প্রদত্ত": item.billReceivedPerson || "",
+          "ভাউচার নং": String(item.paymentVoucherNo || ""),
+          "প্রতি ভাউচারে অর্থের পরিমাণ (টাকা)": item.billAmount || "",
+          "প্রদানের বিবরণ (খাত ভিত্তিক)": String(item.detailsOfExpense || ""),
+          "চেক নং": String(item.chequeNo || ""),
+          "ব্যাংক হইতে উত্তোলনকৃত মোট অর্থের পরিমাণ": item.chequeAmount || "",
+          "মন্তব্য": String(item.comments || ""),
+        }));
+
+        // 4. Create Worksheet
+        const worksheet = XLSX.utils.json_to_sheet(excelData);
+
+        // 5. Set Column Width
+        worksheet["!cols"] = [
+          { wch: 10 },
+          { wch: 15 },
+          { wch: 15 },
+          { wch: 15 },
+          { wch: 15 },
+          { wch: 15 },
+          { wch: 15 },
+          { wch: 15 },
+          { wch: 15 },
+          { wch: 15 },
+          { wch: 15 },
+          { wch: 15 },
+          { wch: 15 },
+          { wch: 15 },
+          { wch: 15 },
+          { wch: 15 },
+          { wch: 15 },
+        ];
+
+        // 6. Set Header Style
+        // Note: Basic SheetJS community edition does not support cell styling.
+        const workbook = XLSX.utils.book_new();
+
+        XLSX.utils.book_append_sheet(
+          workbook,
+          worksheet,
+          "Cashbook Data"
+        );
+
+        // 7. Generate Excel Buffer
+        const excelBuffer = XLSX.write(workbook, {
+          type: "buffer",
+          bookType: "xlsx",
+        });
+
+        // 8. Dynamic File Name
+        const fileName = "cashbook.xlsx";
+
+        // 9. Download Headers
+        res.setHeader(
+          "Content-Type",
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        );
+
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename="${fileName}"`
+        );
+
+        res.setHeader("Content-Length", excelBuffer.length);
+
+        return res.status(200).send(excelBuffer);
+
+      } catch (error) {
+        console.error("Excel Download Error:", error);
+
+        return res.status(500).json({
+          success: false,
+          message: "Excel file download failed",
+          error: error.message,
+        });
+      }
+    });
+
+    //  app.get("/incomes", async (req, res) => {
+    //   const query = cashbookCollection.find();
+    //   const result = await query.toArray();
+    //   res.send(result);
+    // });
+
+    // Load Cashbook Data Get By Id
+    app.get("/cashbook/:id", async (req, res) => {
+      const id = req.params.id;
+      const query = { _id: new ObjectId(id) };
+      const result = await cashbookCollection.findOne(query);
+      res.send(result);
+    });
+
+    app.delete("/cashbook/:id", async (req, res) => {
+      const id = req.params.id;
+      const query = { _id: new ObjectId(id) };
+      const result = await cashbookCollection.deleteOne(query);
+      res.send(result);
+    });
+
+    app.put("/cashbook/:id", async (req, res) => {
+      const iId = req.params.id;
+      const cashBook = req.body;
+      const filter = { _id: new ObjectId(iId) };
+      const option = { upsert: true };
+
+      const updatedCashbook = {
+        $set: {
+          taxReceiveDate: cashBook.taxReceiveDate,
+          taxCollectorId: cashBook.taxCollectorId,
+          taxCollectorName: cashBook.taxCollectorName,
+          taxReceiptNo: cashBook.taxReceiptNo,
+          receivedTaxAmount: cashBook.receivedTaxAmount,
+          sourceOfTax: cashBook.sourceOfTax,
+          billPaymentDate: cashBook.billPaymentDate,
+          billReceivedPerson: cashBook.billReceivedPerson,
+          paymentVoucherNo: cashBook.paymentVoucherNo,
+          billAmount: cashBook.billAmount,
+          detailsOfExpense: cashBook.detailsOfExpense,
+          chequeNo: cashBook.chequeNo,
+          chequeAmount: cashBook.chequeAmount,
+          comments: cashBook.comments,
+        },
+      };
+
+      const result = await cashbookCollection.updateOne(
+        filter,
+        updatedCashbook,
+        option
+      );
+      res.send(result);
+    });
+
+    // GET: Cashbook Data
+    app.get("/api-cashbook-statement", async (req, res) => {
+      try {
+        const { yearId, monthId } = req.query;
+
+        // MongoDB filter
+        const matchQuery = {};
+
+        if (yearId) {
+          if (!ObjectId.isValid(yearId)) {
+            return res.status(400).json({
+              success: false,
+              message: "Invalid yearId",
+            });
+          }
+          matchQuery.yearId = new ObjectId(yearId);
+        }
+        if (monthId) {
+          if (!ObjectId.isValid(monthId)) {
+            return res.status(400).json({
+              success: false,
+              message: "Invalid monthId",
+            });
+          }
+          matchQuery.monthId = new ObjectId(monthId);
+        }
+        const result = await cashbookCollection
+          .aggregate([
+            {
+              $match: matchQuery,
+            },
+            {
+              $facet: {
+                // All transaction records
+                records: [
+                  {
+                    $sort: {
+                      _id: -1,
+                    },
+                  },
+                ],
+
+                // Total amounts
+                summary: [
+                  {
+                    $group: {
+                      _id: null,
+
+                      totalReceivedTaxAmount: {
+                        $sum: {
+                          $ifNull: ["$receivedTaxAmount", 0],
+                        },
+                      },
+
+                      totalBillAmount: {
+                        $sum: {
+                          $ifNull: ["$billAmount", 0],
+                        },
+                      },
+
+                      totalChequeAmount: {
+                        $sum: {
+                          $ifNull: ["$chequeAmount", 0],
+                        },
+                      },
+
+                      totalTransactions: {
+                        $sum: 1,
+                      },
+                    },
+                  },
+                  {
+                    $project: {
+                      _id: 0,
+                      totalReceivedTaxAmount: 1,
+                      totalBillAmount: 1,
+                      totalChequeAmount: 1,
+                      totalTransactions: 1,
+                    },
+                  },
+                ],
+
+                // Tax collector wise total received amount
+                collectorSummary: [
+                  {
+                    $group: {
+                      _id: "$taxCollectorId",
+
+                      taxCollectorId: {
+                        $first: "$taxCollectorId",
+                      },
+
+                      taxCollectorName: {
+                        $first: "$taxCollectorName",
+                      },
+
+                      totalReceivedTaxAmount: {
+                        $sum: {
+                          $ifNull: ["$receivedTaxAmount", 0],
+                        },
+                      },
+
+                      totalTransactions: {
+                        $sum: 1,
+                      },
+                    },
+                  },
+                  {
+                    $sort: {
+                      totalReceivedTaxAmount: -1,
+                    },
+                  },
+                ],
+              },
+            },
+            {
+              $project: {
+                records: 1,
+
+                summary: {
+                  $ifNull: [
+                    {
+                      $arrayElemAt: ["$summary", 0],
+                    },
+                    {
+                      totalReceivedTaxAmount: 0,
+                      totalBillAmount: 0,
+                      totalChequeAmount: 0,
+                      totalTransactions: 0,
+                    },
+                  ],
+                },
+
+                collectorSummary: 1,
+              },
+            },
+          ])
+          .toArray();
+
+        const dashboard = result[0] || {
+          records: [],
+          summary: {
+            totalReceivedTaxAmount: 0,
+            totalBillAmount: 0,
+            totalChequeAmount: 0,
+            totalTransactions: 0,
+          },
+          collectorSummary: [],
+        };
+
+        res.status(200).json({
+          success: true,
+          ...dashboard,
+        });
+      } catch (error) {
+        console.error("Cashbook data load Error:", error);
+
+        res.status(500).json({
+          success: false,
+          message: "Failed to load cashbook data",
+          error: error.message,
+        });
+      }
+    });
+
     // User route
     app.post("/users", async (req, res) => {
       const user = req.body;
@@ -1300,7 +2750,6 @@ async function run() {
       const result = await query.toArray();
       res.send(result);
     });
-
     // Fetch a user by Firebase uid
     app.get("/user/:uid", async (req, res) => {
       const uid = req.params.uid;
